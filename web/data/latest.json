@@ -1,15 +1,15 @@
 {
-  "generated_at": "2026-12-31T17:28:31.654426+00:00",
+  "generated_at": "2026-12-31T17:38:22.504705+00:00",
   "run_date": "2026-12-31",
   "mode": "morning",
   "corridor": {
     "min_prob_pct": 60.0,
-    "odds_band": "1.32 - 2.15",
-    "ev_band": "+2.5% to +14.0%",
+    "odds_band": "1.25 - 2.10",
+    "ev_band": "+2.5% to +15.0%",
     "max_vig_pct": 8.5
   },
   "summary": {
-    "matches_scanned": 165,
+    "matches_scanned": 298,
     "qualified_count": 0,
     "quarantined_count": 1,
     "avg_prob_pct": 0.0,
@@ -17,17 +17,17 @@
   },
   "feed_health": [
     {
-      "source": "espn_soccer",
+      "source": "scraper(om:20L,us:0,elo:0,365:131)",
       "sport": "football",
-      "status": "EMPTY",
-      "count": 0,
+      "status": "OK",
+      "count": 134,
       "error": ""
     },
     {
       "source": "365scores+espn",
       "sport": "basketball",
       "status": "OK",
-      "count": 136,
+      "count": 135,
       "error": ""
     },
     {
