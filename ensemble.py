@@ -1,4 +1,4 @@
-"""Industry-standard 5-sport multi-engine ensembles, probability calibration, and High-Probability +EV Corridor."""
+"""Industry-standard 5-sport multi-engine ensembles, probability calibration, +EV Corridor & Daily Research Shortlist."""
 
 from __future__ import annotations
 
@@ -17,11 +17,17 @@ class CorridorConfig:
     min_calibrated_prob: float = 0.60   # Kills low-hit-rate longshots
     min_odds: float = 1.25              # Avoids dead-value micro-odds
     max_odds: float = 2.10              # Keeps picks in high-hit-rate corridor
-    min_ev: float = 0.025               # +2.5% genuine edge floor
+    min_ev: float = 0.025               # +2.5% genuine edge floor for QUALIFIED
     max_ev_clean: float = 0.15          # >15% edge flagged as stale/news quarantine
     max_vig_pct: float = 8.5            # Rejects high-vig exotic traps
     min_completeness: float = 0.65      # Rejects matches missing stats/odds inputs
     market_prior_weight: float = 0.50   # Log-odds pooling weight on sharp market prior
+    # Daily Research Shortlist (high-confidence calibrated predictions even on tight-line days)
+    shortlist_min_prob: float = 0.58
+    shortlist_min_odds: float = 1.20
+    shortlist_max_odds: float = 2.15
+    shortlist_min_ev: float = -0.035    # Near-fair market price (-3.5% to +2.4% EV)
+    shortlist_max_items: int = 8
 
 
 @dataclass
@@ -44,8 +50,8 @@ class ScoredSelection:
     vig_pct: float
     kelly_quarter_pct: float
     data_completeness: float
-    tier: str    # "BANKER" (>=72%) | "SOLID" (65-71.9%) | "VALUE" (60-64.9%)
-    status: str  # "QUALIFIED" | "QUARANTINED"
+    tier: str    # "BANKER" (>=72%) | "SOLID" (65-71.9%) | "VALUE" (60-64.9%) | "SHORTLIST"
+    status: str  # "QUALIFIED" | "SHORTLIST" | "QUARANTINED"
     rationale: str
     dossier: dict[str, Any] = field(default_factory=dict)
 
@@ -101,7 +107,6 @@ def _form_score(form_str: str) -> float:
 
 
 def _tennis_game_hold_prob(p_point: float) -> float:
-    """Exact Markov probability of winning a tennis service game from point-win probability p."""
     p = min(max(p_point, 0.35), 0.88)
     q = 1.0 - p
     p_before_deuce = (p**4) * (1.0 + 4.0 * q + 10.0 * (q**2))
@@ -111,7 +116,6 @@ def _tennis_game_hold_prob(p_point: float) -> float:
 
 
 def _tennis_set_win_prob(hold_a: float, hold_b: float) -> float:
-    """Exact Markov DP for winning a 6-game set (with tiebreak at 6-6) given hold probabilities."""
     memo: dict[tuple[int, int, bool], float] = {}
     p_tb = hold_a / max(1e-6, hold_a + hold_b)
 
@@ -156,7 +160,6 @@ def _score_football(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | 
         ((h_elo - a_elo) / 400.0) if has_elo else 0.0
     )
 
-    # Engine 1: Dixon-Coles Bivariate Poisson driven by scraped xG/xGA + actual goal rates
     if has_xg and isinstance(h_xg_a, (int, float)) and isinstance(a_xg_a, (int, float)):
         xg_lam_h = 0.5 * (float(h_xg_f) + float(a_xg_a)) * 1.07
         xg_lam_a = 0.5 * (float(a_xg_f) + float(h_xg_a)) * 0.93
@@ -184,7 +187,6 @@ def _score_football(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | 
     p_draw = float(np.trace(grid))
     p_away = float(np.triu(grid, k=1).sum())
 
-    # Engine 2: ClubElo Logistic (true ClubElo ratings + 65pt home-field advantage; falls back to form/win-rate)
     if has_elo:
         p_elo_home = 1.0 / (1.0 + 10.0 ** ((float(a_elo) - (float(h_elo) + 65.0)) / 400.0))
         elo_key = "club_elo"
@@ -192,7 +194,6 @@ def _score_football(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | 
         p_elo_home = _sigmoid(1.85 * diff + 0.28)
         elo_key = "elo_form"
 
-    # Approximate 3-way Elo draw share peaking ~0.27 when evenly matched
     draw_share = max(0.14, 0.27 * math.exp(-3.0 * ((p_elo_home - 0.5) ** 2)))
     p_elo_h3 = p_elo_home * (1.0 - draw_share)
     p_elo_a3 = (1.0 - p_elo_home) * (1.0 - draw_share)
@@ -377,9 +378,11 @@ def _score_snooker(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | N
 def score_and_filter_slate(
     matches: list[CanonicalMatch],
     config: CorridorConfig | None = None,
-) -> tuple[list[ScoredSelection], list[ScoredSelection]]:
+) -> tuple[list[ScoredSelection], list[ScoredSelection], list[ScoredSelection]]:
+    """Return (qualified_ev_picks, quarantined_anomalies, daily_research_shortlist)."""
     cfg = config or CorridorConfig()
     qualified_by_match: dict[str, ScoredSelection] = {}
+    shortlist_by_match: dict[str, ScoredSelection] = {}
     quarantined: list[ScoredSelection] = []
 
     scorers = {
@@ -391,18 +394,18 @@ def score_and_filter_slate(
     }
 
     for match in matches:
-        if match.data_completeness < cfg.min_completeness:
+        if match.data_completeness < 0.50:
             continue
         scorer = scorers.get(match.sport)
         if not scorer:
             continue
 
         for offer in match.offers:
-            if not (cfg.min_odds <= offer.odds <= cfg.max_odds):
+            if not (cfg.shortlist_min_odds <= offer.odds <= cfg.shortlist_max_odds):
                 continue
 
             p_mkt, vig_pct = devig_offer(offer)
-            if vig_pct > cfg.max_vig_pct:
+            if vig_pct > cfg.max_vig_pct + 1.5:
                 continue
 
             p_raw, rationale, dossier = scorer(match, offer)
@@ -410,59 +413,98 @@ def score_and_filter_slate(
                 continue
 
             p_cal = log_odds_pool([(p_raw, 1.0 - cfg.market_prior_weight), (p_mkt, cfg.market_prior_weight)])
-            if p_cal < cfg.min_calibrated_prob:
-                continue
-
             ev = (p_cal * offer.odds) - 1.0
-            if ev < cfg.min_ev:
-                continue
-
             edge_pct = round((p_cal - p_mkt) * 100.0, 2)
             ev_pct = round(ev * 100.0, 2)
             fair_odds = round(1.0 / p_cal, 3)
             kelly_full = max(0.0, ((offer.odds - 1.0) * p_cal - (1.0 - p_cal)) / max(1e-6, offer.odds - 1.0))
             kelly_q = round(kelly_full * 25.0, 2)
 
-            tier = "BANKER" if p_cal >= 0.72 else ("SOLID" if p_cal >= 0.65 else "VALUE")
-            status = "QUARANTINED" if ev > cfg.max_ev_clean else "QUALIFIED"
             dossier_full = {
                 **dossier,
                 "model_raw_pct": round(p_raw * 100, 1),
                 "market_fair_pct": round(p_mkt * 100, 1),
             }
 
-            selection = ScoredSelection(
-                match_key=match.match_key,
-                sport=match.sport,
-                league=match.league,
-                kickoff_utc=match.kickoff_utc,
-                matchup=f"{match.home_team} vs {match.away_team}",
-                market_type=offer.market_type,
-                selection=offer.selection,
-                bookmaker=offer.bookmaker,
-                book_odds=round(offer.odds, 3),
-                fair_odds=fair_odds,
-                p_model_raw=round(p_raw, 4),
-                p_market=round(p_mkt, 4),
-                p_calibrated=p_cal,
-                edge_pct=edge_pct,
-                ev_pct=ev_pct,
-                vig_pct=vig_pct,
-                kelly_quarter_pct=kelly_q,
-                data_completeness=match.data_completeness,
-                tier=tier,
-                status=status,
-                rationale=rationale,
-                dossier=dossier_full,
+            is_strict_corridor = (
+                match.data_completeness >= cfg.min_completeness
+                and cfg.min_odds <= offer.odds <= cfg.max_odds
+                and vig_pct <= cfg.max_vig_pct
+                and p_cal >= cfg.min_calibrated_prob
+                and ev >= cfg.min_ev
             )
 
-            if status == "QUARANTINED":
-                quarantined.append(selection)
-            else:
-                prev = qualified_by_match.get(match.match_key)
-                if prev is None or (selection.ev_pct * selection.p_calibrated) > (prev.ev_pct * prev.p_calibrated):
-                    qualified_by_match[match.match_key] = selection
+            if is_strict_corridor:
+                tier = "BANKER" if p_cal >= 0.72 else ("SOLID" if p_cal >= 0.65 else "VALUE")
+                status = "QUARANTINED" if ev > cfg.max_ev_clean else "QUALIFIED"
+                selection = ScoredSelection(
+                    match_key=match.match_key,
+                    sport=match.sport,
+                    league=match.league,
+                    kickoff_utc=match.kickoff_utc,
+                    matchup=f"{match.home_team} vs {match.away_team}",
+                    market_type=offer.market_type,
+                    selection=offer.selection,
+                    bookmaker=offer.bookmaker,
+                    book_odds=round(offer.odds, 3),
+                    fair_odds=fair_odds,
+                    p_model_raw=round(p_raw, 4),
+                    p_market=round(p_mkt, 4),
+                    p_calibrated=p_cal,
+                    edge_pct=edge_pct,
+                    ev_pct=ev_pct,
+                    vig_pct=vig_pct,
+                    kelly_quarter_pct=kelly_q,
+                    data_completeness=match.data_completeness,
+                    tier=tier,
+                    status=status,
+                    rationale=rationale,
+                    dossier=dossier_full,
+                )
+                if status == "QUARANTINED":
+                    quarantined.append(selection)
+                else:
+                    prev = qualified_by_match.get(match.match_key)
+                    if prev is None or (selection.ev_pct * selection.p_calibrated) > (prev.ev_pct * prev.p_calibrated):
+                        qualified_by_match[match.match_key] = selection
+            elif p_cal >= cfg.shortlist_min_prob and ev >= cfg.shortlist_min_ev and ev <= cfg.max_ev_clean:
+                sl_sel = ScoredSelection(
+                    match_key=match.match_key,
+                    sport=match.sport,
+                    league=match.league,
+                    kickoff_utc=match.kickoff_utc,
+                    matchup=f"{match.home_team} vs {match.away_team}",
+                    market_type=offer.market_type,
+                    selection=offer.selection,
+                    bookmaker=offer.bookmaker,
+                    book_odds=round(offer.odds, 3),
+                    fair_odds=fair_odds,
+                    p_model_raw=round(p_raw, 4),
+                    p_market=round(p_mkt, 4),
+                    p_calibrated=p_cal,
+                    edge_pct=edge_pct,
+                    ev_pct=ev_pct,
+                    vig_pct=vig_pct,
+                    kelly_quarter_pct=kelly_q,
+                    data_completeness=match.data_completeness,
+                    tier="SHORTLIST",
+                    status="SHORTLIST",
+                    rationale=rationale,
+                    dossier=dossier_full,
+                )
+                prev_sl = shortlist_by_match.get(match.match_key)
+                rank_score = sl_sel.p_calibrated + 0.5 * (sl_sel.ev_pct / 100.0)
+                prev_score = (prev_sl.p_calibrated + 0.5 * (prev_sl.ev_pct / 100.0)) if prev_sl else -999.0
+                if rank_score > prev_score:
+                    shortlist_by_match[match.match_key] = sl_sel
 
     qualified = sorted(qualified_by_match.values(), key=lambda s: (s.p_calibrated * s.ev_pct), reverse=True)
     quarantined.sort(key=lambda s: s.ev_pct, reverse=True)
-    return qualified, quarantined
+
+    # Exclude matches already in qualified or quarantined from Daily Research Shortlist
+    used_keys = set(qualified_by_match.keys()) | {q.match_key for q in quarantined}
+    shortlist = [s for k, s in shortlist_by_match.items() if k not in used_keys]
+    shortlist.sort(key=lambda s: (s.p_calibrated + 0.5 * (s.ev_pct / 100.0)), reverse=True)
+    shortlist = shortlist[: cfg.shortlist_max_items]
+
+    return qualified, quarantined, shortlist

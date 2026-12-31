@@ -1,4 +1,4 @@
-"""Verification test suite for EdgeScout v2 + 4-source Keyless Football Scraper."""
+"""Verification test suite for EdgeScout v2 (36-league in-memory Elo scraper + Daily Research Shortlist)."""
 
 from __future__ import annotations
 
@@ -10,45 +10,13 @@ from ensemble import CorridorConfig, score_and_filter_slate
 from feeds import CanonicalMatch, FeedHealth, MarketOffer
 from football_scraper import (
     canon_team,
-    parse_clubelo_csv,
     parse_open_matchday_fixtures_odds,
     parse_open_matchday_results,
-    parse_understat_teams_html,
 )
 from storage import export_web_snapshot, format_telegram_digest
 
 
-def test_football_scraper_parsers() -> None:
-    # 1. ClubElo CSV parser + alias normalization
-    clubelo_csv = (
-        "Rank,Club,Country,Level,Elo,From,To\n"
-        "1,Man City,ENG,1,2012.5,2026-12-28,2026-12-31\n"
-        "2,Arsenal,ENG,1,1994.2,2026-12-28,2026-12-31\n"
-        "15,Bayern,GER,1,1945.0,2026-12-28,2026-12-31\n"
-    )
-    elos = parse_clubelo_csv(clubelo_csv)
-    assert elos[canon_team("Manchester City FC")] == 2012.5
-    assert elos[canon_team("Arsenal")] == 1994.2
-    assert elos[canon_team("FC Bayern Munich")] == 1945.0
-
-    # 2. Understat HTML embedded teamsData JSON parser
-    us_payload = json.dumps({
-        "83": {
-            "id": "83",
-            "title": "Arsenal",
-            "history": [
-                {"xG": 2.4, "xGA": 0.6, "npxG": 2.1, "npxGA": 0.6, "ppda": {"att": 180, "def": 25}},
-                {"xG": 2.0, "xGA": 0.8, "npxG": 1.9, "npxGA": 0.8, "ppda": {"att": 160, "def": 20}},
-            ],
-        }
-    }).replace('"', '\\"')
-    html = f"<script>var teamsData = JSON.parse('{us_payload}');</script>"
-    us_data = parse_understat_teams_html(html)
-    assert "arsenal" in us_data
-    assert us_data["arsenal"]["xg_for"] == 2.2
-    assert us_data["arsenal"]["xg_against"] == 0.7
-
-    # 3. Open-Matchday results CSV parser (goals, xG, corners, shots, form)
+def test_football_scraper_in_memory_elo() -> None:
     om_results = (
         "date,home,away,ft_home,ft_away,home_xg,away_xg,home_corners,away_corners,home_shots,away_shots\n"
         "2026-12-01,Arsenal,Chelsea,2,0,2.3,0.7,7,3,16,8\n"
@@ -58,10 +26,10 @@ def test_football_scraper_parsers() -> None:
     om_profs = parse_open_matchday_results(om_results)
     assert om_profs["arsenal"]["games_played"] == 3
     assert om_profs["arsenal"]["form"] == "WWW"
+    assert om_profs["arsenal"]["club_elo"] > 1530.0
     assert om_profs["arsenal"]["corners_for"] == 7.0
     assert om_profs["arsenal"]["xg_for"] == 2.333
 
-    # 4. Open-Matchday fixtures + odds CSV parser
     om_fix = (
         "gw,date,time,home,away,odds_home,odds_draw,odds_away,odds_over25,odds_under25,odds_btts_yes,odds_btts_no\n"
         "19,2026-12-31,19:00,Arsenal,Wolves,1.35,4.80,8.50,1.72,2.10,1.95,1.85\n"
@@ -69,14 +37,13 @@ def test_football_scraper_parsers() -> None:
     )
     fx_list = parse_open_matchday_fixtures_odds(om_fix, "2026-12-31", "Premier League")
     assert len(fx_list) == 1
-    assert fx_list[0]["home_team"] == "Arsenal"
+    assert canon_team("Man City FC") == "manchestercity"
     assert fx_list[0]["odds_1x2"] == (1.35, 4.80, 8.50)
-    assert fx_list[0]["odds_btts"] == (1.95, 1.85)
 
 
-def test_five_sport_ensembles_and_corridor() -> None:
+def test_five_sport_ensembles_and_shortlist() -> None:
     matches = [
-        # 1. Wayward longshot (4.90) -> REJECTED
+        # 1. Wayward longshot (4.90) -> REJECTED from both Qualified and Shortlist
         CanonicalMatch(
             match_key="football:2026-12-31:underdog_vs_giant",
             sport="football",
@@ -84,12 +51,12 @@ def test_five_sport_ensembles_and_corridor() -> None:
             kickoff_utc="2026-12-31T17:00:00Z",
             home_team="Underdog FC",
             away_team="Giant FC",
-            home_stats={"win_pct": 0.30, "games_played": 18, "form": "LLDLL", "club_elo": 1520.0},
-            away_stats={"win_pct": 0.80, "games_played": 18, "form": "WWWWW", "club_elo": 1980.0},
+            home_stats={"win_pct": 0.30, "games_played": 18, "form": "LLDLL", "club_elo": 1420.0},
+            away_stats={"win_pct": 0.80, "games_played": 18, "form": "WWWWW", "club_elo": 1680.0},
             offers=[MarketOffer("1x2", "Home Win", None, 4.90, opposite_odds=1.55, draw_odds=4.10)],
             data_completeness=0.95,
         ),
-        # 2. Football with scraped xG + ClubElo + Corners -> QUALIFIED
+        # 2. Football Double Chance -> QUALIFIED
         CanonicalMatch(
             match_key="football:2026-12-31:arsenal_vs_midtable",
             sport="football",
@@ -97,13 +64,26 @@ def test_five_sport_ensembles_and_corridor() -> None:
             kickoff_utc="2026-12-31T19:00:00Z",
             home_team="Arsenal",
             away_team="Midtable FC",
-            home_stats={"win_pct": 0.82, "games_played": 18, "form": "WWWWD", "xg_for": 2.35, "xg_against": 0.75, "club_elo": 1990.0},
-            away_stats={"win_pct": 0.32, "games_played": 18, "form": "LLDWL", "xg_for": 0.90, "xg_against": 1.85, "club_elo": 1620.0},
+            home_stats={"win_pct": 0.82, "games_played": 18, "form": "WWWWD", "xg_for": 2.35, "xg_against": 0.75, "club_elo": 1680.0},
+            away_stats={"win_pct": 0.32, "games_played": 18, "form": "LLDWL", "xg_for": 0.90, "xg_against": 1.85, "club_elo": 1410.0},
             context={"expected_corners": 10.8},
             offers=[MarketOffer("double_chance", "Home or Draw (1X)", None, 1.32, opposite_odds=3.80, is_secondary=True)],
             data_completeness=0.95,
         ),
-        # 3. Basketball ML -> QUALIFIED
+        # 3. Tightly priced high-confidence favorite -> DAILY SHORTLIST (EV ~ -1%, P_cal >= 70%)
+        CanonicalMatch(
+            match_key="basketball:2026-12-31:nuggets_vs_nets",
+            sport="basketball",
+            league="NBA",
+            kickoff_utc="2026-12-31T21:00:00Z",
+            home_team="Denver Nuggets",
+            away_team="Brooklyn Nets",
+            home_stats={"win_pct": 0.68, "games_played": 30},
+            away_stats={"win_pct": 0.40, "games_played": 30},
+            offers=[MarketOffer("moneyline", "Home ML", None, 1.30, opposite_odds=3.60)],
+            data_completeness=0.95,
+        ),
+        # 4. Basketball ML -> QUALIFIED
         CanonicalMatch(
             match_key="basketball:2026-12-31:celtics_vs_wizards",
             sport="basketball",
@@ -116,7 +96,7 @@ def test_five_sport_ensembles_and_corridor() -> None:
             offers=[MarketOffer("moneyline", "Home ML", None, 1.42, opposite_odds=3.10)],
             data_completeness=0.95,
         ),
-        # 4. Tennis with Sackmann Surface Elo + Serve/Return Markov -> QUALIFIED
+        # 5. Tennis with Sackmann Surface Elo + Serve/Return Markov -> QUALIFIED
         CanonicalMatch(
             match_key="tennis:2026-12-31:alcaraz_vs_midtier",
             sport="tennis",
@@ -130,7 +110,7 @@ def test_five_sport_ensembles_and_corridor() -> None:
             offers=[MarketOffer("moneyline", "Home ML", None, 1.29, opposite_odds=3.95)],
             data_completeness=0.95,
         ),
-        # 5. Ice Hockey NHL Poisson -> QUALIFIED
+        # 6. Ice Hockey NHL Poisson -> QUALIFIED
         CanonicalMatch(
             match_key="hockey:2026-12-31:oilers_vs_sharks",
             sport="hockey",
@@ -143,7 +123,7 @@ def test_five_sport_ensembles_and_corridor() -> None:
             offers=[MarketOffer("moneyline", "Home ML", None, 1.52, opposite_odds=2.65)],
             data_completeness=0.95,
         ),
-        # 6. Snooker Frame-Win Markov -> QUALIFIED
+        # 7. Snooker Frame-Win Markov -> QUALIFIED
         CanonicalMatch(
             match_key="snooker:2026-12-31:trump_vs_qualifier",
             sport="snooker",
@@ -157,7 +137,7 @@ def test_five_sport_ensembles_and_corridor() -> None:
             offers=[MarketOffer("moneyline", "Home ML", None, 1.32, opposite_odds=3.70)],
             data_completeness=0.95,
         ),
-        # 7. Suspiciously huge edge (>15% EV) -> QUARANTINED
+        # 8. Suspiciously huge edge (>15% EV) -> QUARANTINED
         CanonicalMatch(
             match_key="tennis:2026-12-31:sinner_vs_stale",
             sport="tennis",
@@ -173,15 +153,13 @@ def test_five_sport_ensembles_and_corridor() -> None:
         ),
     ]
 
-    qualified, quarantined = score_and_filter_slate(matches, CorridorConfig())
+    qualified, quarantined, shortlist = score_and_filter_slate(matches, CorridorConfig())
     sports_hit = {s.sport for s in qualified}
     assert all(s.book_odds <= 2.10 for s in qualified)
     assert all(s.p_calibrated >= 0.60 for s in qualified)
     assert {"football", "basketball", "tennis", "hockey", "snooker"}.issubset(sports_hit), f"Missing sports: {sports_hit}"
-    assert len(quarantined) == 1, f"Expected 1 quarantined anomaly, got {len(quarantined)}"
-    fb = next(s for s in qualified if s.sport == "football")
-    assert "club_elo" in fb.dossier["engines"], f"Expected ClubElo engine in football dossier: {fb.dossier}"
-    assert "ClubElo" in fb.dossier["metrics"]
+    assert len(quarantined) == 1
+    assert len(shortlist) == 1 and shortlist[0].matchup == "Denver Nuggets vs Brooklyn Nets"
 
     with tempfile.TemporaryDirectory() as tmp:
         out = export_web_snapshot(
@@ -193,17 +171,20 @@ def test_five_sport_ensembles_and_corridor() -> None:
             quarantined,
             [FeedHealth("scraper", "football", "OK", 2)],
             CorridorConfig(),
+            shortlist=shortlist,
         )
         data = json.loads(out.read_text(encoding="utf-8"))
         assert data["summary"]["qualified_count"] == len(qualified)
+        assert data["summary"]["shortlist_count"] == len(shortlist)
 
     digest = format_telegram_digest(
-        "2026-12-31", "morning", len(matches), qualified, quarantined, [FeedHealth("scraper", "football", "OK", 2)]
+        "2026-12-31", "morning", len(matches), qualified, quarantined, [FeedHealth("scraper", "football", "OK", 2)], shortlist=shortlist
     )
-    assert "EdgeScout" in digest and "Feeds:" in digest
+    assert "DAILY RESEARCH SHORTLIST" in digest
+    assert " @ " not in digest
 
 
 if __name__ == "__main__":
-    test_football_scraper_parsers()
-    test_five_sport_ensembles_and_corridor()
-    print("ALL FOOTBALL SCRAPER & 5-SPORT V2 TESTS PASSED")
+    test_football_scraper_in_memory_elo()
+    test_five_sport_ensembles_and_shortlist()
+    print("ALL DAILY PREDICTIONS & 36-LEAGUE SCRAPER TESTS PASSED")

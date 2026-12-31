@@ -32,11 +32,11 @@ def run_sweep(mode: str, date_str: str | None = None, dry_run: bool = False) -> 
     feed_summary = " | ".join(f"{h.sport.upper()}({h.source}): {h.status} ({h.count})" for h in health)
     print(f"[Feeds] Scanned {len(matches)} total matches — {feed_summary}")
 
-    qualified, quarantined = score_and_filter_slate(matches, cfg)
-    print(f"[Ensemble] Qualified: {len(qualified)} | Quarantined: {len(quarantined)}")
+    qualified, quarantined, shortlist = score_and_filter_slate(matches, cfg)
+    print(f"[Ensemble] Qualified: {len(qualified)} | Shortlist: {len(shortlist)} | Quarantined: {len(quarantined)}")
 
     out_path = Path(__file__).parent / "web" / "data" / "latest.json"
-    export_web_snapshot(out_path, run_date, mode, len(matches), qualified, quarantined, health, cfg)
+    export_web_snapshot(out_path, run_date, mode, len(matches), qualified, quarantined, health, cfg, shortlist=shortlist)
 
     turso_url = os.getenv("TURSO_DATABASE_URL", "").strip()
     turso_token = os.getenv("TURSO_AUTH_TOKEN", "").strip()
@@ -48,7 +48,7 @@ def run_sweep(mode: str, date_str: str | None = None, dry_run: bool = False) -> 
     else:
         print("[Turso] Skipped (dry-run or credentials not configured).")
 
-    digest = format_telegram_digest(run_date, mode, len(matches), qualified, quarantined, health)
+    digest = format_telegram_digest(run_date, mode, len(matches), qualified, quarantined, health, shortlist=shortlist)
     if not dry_run and send_telegram_digest(digest):
         print("[Telegram] Digest sent.")
     else:
@@ -58,6 +58,7 @@ def run_sweep(mode: str, date_str: str | None = None, dry_run: bool = False) -> 
     return {
         "scanned": len(matches),
         "qualified": len(qualified),
+        "shortlist": len(shortlist),
         "quarantined": len(quarantined),
     }
 

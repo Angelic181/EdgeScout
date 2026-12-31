@@ -222,11 +222,14 @@ def export_web_snapshot(
     quarantined: list[ScoredSelection],
     health: list[FeedHealth],
     cfg: CorridorConfig,
+    shortlist: list[ScoredSelection] | None = None,
 ) -> Path:
     """Export lightweight JSON payload consumed by the mobile PWA (zero exposed DB keys)."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    avg_prob = round(sum(s.p_calibrated for s in qualified) / len(qualified) * 100.0, 1) if qualified else 0.0
-    avg_ev = round(sum(s.ev_pct for s in qualified) / len(qualified), 2) if qualified else 0.0
+    sl = shortlist or []
+    basis = qualified if qualified else sl
+    avg_prob = round(sum(s.p_calibrated for s in basis) / len(basis) * 100.0, 1) if basis else 0.0
+    avg_ev = round(sum(s.ev_pct for s in basis) / len(basis), 2) if basis else 0.0
 
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -241,12 +244,14 @@ def export_web_snapshot(
         "summary": {
             "matches_scanned": matches_scanned,
             "qualified_count": len(qualified),
+            "shortlist_count": len(sl),
             "quarantined_count": len(quarantined),
             "avg_prob_pct": avg_prob,
             "avg_ev_pct": avg_ev,
         },
         "feed_health": [asdict(h) for h in health],
         "selections": [asdict(s) for s in qualified],
+        "shortlist": [asdict(s) for s in sl],
         "quarantined": [asdict(s) for s in quarantined],
     }
     output_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -260,24 +265,39 @@ def format_telegram_digest(
     qualified: list[ScoredSelection],
     quarantined: list[ScoredSelection],
     health: list[FeedHealth],
+    shortlist: list[ScoredSelection] | None = None,
 ) -> str:
-    """Build a crisp, mobile-scannable Telegram HTML message."""
+    """Build a crisp, mobile-scannable Telegram HTML message with +EV picks + Daily Research Shortlist."""
+    sl = shortlist or []
     lines = [
         f"<b>EdgeScout | {run_date} ({mode.upper()})</b>",
-        f"Scanned: {matches_scanned} | Qualified: <b>{len(qualified)}</b> | Quarantined: {len(quarantined)}",
+        f"Scanned: {matches_scanned} | +EV: <b>{len(qualified)}</b> | Shortlist: <b>{len(sl)}</b> | Quarantined: {len(quarantined)}",
         "",
     ]
 
-    if not qualified:
-        lines.append("No selections cleared the High-Probability +EV Corridor on this sweep.")
-    else:
-        for idx, pick in enumerate(qualified[:10], start=1):
+    if qualified:
+        lines.append("<b>QUALIFIED +EV PICKS</b>")
+        for idx, pick in enumerate(qualified[:8], start=1):
             sport_tag = pick.sport.upper()[:4]
             lines.append(
-                f"<b>{idx}. [{sport_tag}] {pick.matchup}</b>\n"
-                f"   Pick: <b>{pick.selection}</b> @ <b>{pick.book_odds:.2f}</b> (Fair {pick.fair_odds:.2f})\n"
+                f"<b>{idx}. [{sport_tag} · {pick.tier}] {pick.matchup}</b>\n"
+                f"   Pick: <b>{pick.selection}</b> · <b>{pick.book_odds:.2f}</b> (Fair {pick.fair_odds:.2f})\n"
                 f"   P(cal): {pick.p_calibrated * 100:.1f}% | EV: +{pick.ev_pct:.1f}% | 1/4 Kelly: {pick.kelly_quarter_pct:.1f}%"
             )
+        lines.append("")
+
+    if sl:
+        lines.append("<b>DAILY RESEARCH SHORTLIST (Top Model Predictions)</b>")
+        for idx, pick in enumerate(sl[:6], start=1):
+            sport_tag = pick.sport.upper()[:4]
+            ev_sign = "+" if pick.ev_pct >= 0 else ""
+            lines.append(
+                f"<b>{idx}. [{sport_tag}] {pick.matchup}</b>\n"
+                f"   Lean: <b>{pick.selection}</b> · <b>{pick.book_odds:.2f}</b> (Fair {pick.fair_odds:.2f})\n"
+                f"   P(cal): {pick.p_calibrated * 100:.1f}% | EV: {ev_sign}{pick.ev_pct:.1f}% | {pick.rationale}"
+            )
+    elif not qualified:
+        lines.append("No matches with verified stats + odds cleared the model filters on this sweep.")
 
     health_parts = [f"{h.sport[:4].upper()}:{h.status}({h.count})" for h in health]
     lines.append("")
@@ -304,7 +324,6 @@ def _resolve_telegram_chat_id(client: httpx.Client, token: str) -> str:
         except Exception:
             pass
 
-    # Auto-discover from recent /start message sent to the bot
     resp = client.get(f"https://api.telegram.org/bot{token}/getUpdates")
     resp.raise_for_status()
     for update in reversed(resp.json().get("result", [])):
