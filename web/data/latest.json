@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-31T16:39:53.265248+00:00",
+  "generated_at": "2026-12-31T17:28:31.654426+00:00",
   "run_date": "2026-12-31",
   "mode": "morning",
   "corridor": {
@@ -9,9 +9,9 @@
     "max_vig_pct": 8.5
   },
   "summary": {
-    "matches_scanned": 325,
+    "matches_scanned": 165,
     "qualified_count": 0,
-    "quarantined_count": 0,
+    "quarantined_count": 1,
     "avg_prob_pct": 0.0,
     "avg_ev_pct": 0.0
   },
@@ -24,20 +24,66 @@
       "error": ""
     },
     {
-      "source": "espn_nba",
+      "source": "365scores+espn",
       "sport": "basketball",
       "status": "OK",
-      "count": 9,
+      "count": 136,
       "error": ""
     },
     {
-      "source": "espn_tennis",
+      "source": "sackmann(0)+espn/365",
       "sport": "tennis",
       "status": "OK",
-      "count": 316,
+      "count": 21,
       "error": ""
+    },
+    {
+      "source": "nhl_api",
+      "sport": "hockey",
+      "status": "OK",
+      "count": 8,
+      "error": ""
+    },
+    {
+      "source": "snooker_org",
+      "sport": "snooker",
+      "status": "FAIL",
+      "count": 0,
+      "error": "GET https://api.snooker.org/ failed: Client error '403 Forbidden' for url 'https://api.snooker.org/?t=14&tr=main'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403"
     }
   ],
   "selections": [],
-  "quarantined": []
+  "quarantined": [
+    {
+      "match_key": "basketball:2026-12-31:minnesotatimberwolves_vs_denvernuggets",
+      "sport": "basketball",
+      "league": "NBA",
+      "kickoff_utc": "2026-12-31T21:00Z",
+      "matchup": "Minnesota Timberwolves vs Denver Nuggets",
+      "market_type": "spread",
+      "selection": "Home +2.5",
+      "bookmaker": "DraftKings",
+      "book_odds": 1.91,
+      "fair_odds": 1.642,
+      "p_model_raw": 0.708,
+      "p_market": 0.5,
+      "p_calibrated": 0.6089,
+      "edge_pct": 10.89,
+      "ev_pct": 16.3,
+      "vig_pct": 4.71,
+      "kelly_quarter_pct": 4.48,
+      "data_completeness": 1.0,
+      "tier": "VALUE",
+      "status": "QUARANTINED",
+      "rationale": "Hoops Spread Model (+3.8 vs +2.5)",
+      "dossier": {
+        "engines": {
+          "margin_normal": 70.8
+        },
+        "metrics": "Proj Margin +3.8 vs Line +2.5",
+        "model_raw_pct": 70.8,
+        "market_fair_pct": 50.0
+      }
+    }
+  ]
 }
