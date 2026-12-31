@@ -1,27 +1,26 @@
 """5-Sport keyless + enrichable public sports data adapters for EdgeScout v2.
 
 Sources:
-- Football: ESPN public JSON (global leagues) + optional Bzzoiro / PitchAPI enrichment
+- Football: Keyless 4-source Python scraper (Open-Matchday CSVs + Understat xG + ClubElo + 365Scores) + ESPN fallback
 - Basketball: 365Scores hidden web JSON (global hoops) with ESPN NBA fallback
 - Tennis: ESPN + 365Scores slates enriched by Jeff Sackmann's free ATP/WTA CSV database
 - Ice Hockey: Official NHL Public API (api-web.nhle.com/v1)
 - Snooker: Official Snooker.org JSON API (api.snooker.org)
-- Optional Sharp Odds Overlay: PINNAPI_KEY / ODDSPAPI_KEY (when set in GitHub Secrets)
 """
 
 from __future__ import annotations
 
 import csv
 import io
-import os
 import re
 import time
-from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
 import httpx
+
+from football_scraper import canon_team, run_football_scraper
 
 USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -101,7 +100,8 @@ def normalize_name(name: str) -> str:
 
 def make_match_key(sport: str, kickoff_utc: str, home: str, away: str) -> str:
     date_part = (kickoff_utc or "")[:10]
-    return f"{sport}:{date_part}:{normalize_name(home)}_vs_{normalize_name(away)}"
+    norm_fn = canon_team if sport == "football" else normalize_name
+    return f"{sport}:{date_part}:{norm_fn(home)}_vs_{norm_fn(away)}"
 
 
 def american_to_decimal(american: Any) -> float | None:
@@ -158,6 +158,23 @@ def _get_json(client: httpx.Client, url: str, params: dict[str, Any] | None = No
     raise RuntimeError(f"GET {url} failed: {last_err}")
 
 
+def _build_football_offers_from_1x2(h_ml: float, d_ml: float, a_ml: float, bookmaker: str) -> list[MarketOffer]:
+    offers: list[MarketOffer] = [
+        MarketOffer("1x2", "Home Win", None, h_ml, opposite_odds=a_ml, draw_odds=d_ml, bookmaker=bookmaker),
+        MarketOffer("1x2", "Away Win", None, a_ml, opposite_odds=h_ml, draw_odds=d_ml, bookmaker=bookmaker),
+    ]
+    p_h, p_d, p_a = 1.0 / h_ml, 1.0 / d_ml, 1.0 / a_ml
+    dc_1x = round(1.0 / min(0.95, (p_h + p_d) * 1.02), 3)
+    dc_x2 = round(1.0 / min(0.95, (p_a + p_d) * 1.02), 3)
+    dnb_h = round(1.0 / min(0.95, (p_h / max(1e-6, p_h + p_a)) * 1.045), 3)
+    dnb_a = round(1.0 / min(0.95, (p_a / max(1e-6, p_h + p_a)) * 1.045), 3)
+    offers.append(MarketOffer("double_chance", "Home or Draw (1X)", None, dc_1x, opposite_odds=a_ml, bookmaker=bookmaker, is_secondary=True))
+    offers.append(MarketOffer("double_chance", "Away or Draw (X2)", None, dc_x2, opposite_odds=h_ml, bookmaker=bookmaker, is_secondary=True))
+    offers.append(MarketOffer("dnb", "Home DNB (AH 0.0)", 0.0, dnb_h, opposite_odds=dnb_a, bookmaker=bookmaker, is_secondary=True))
+    offers.append(MarketOffer("dnb", "Away DNB (AH 0.0)", 0.0, dnb_a, opposite_odds=dnb_h, bookmaker=bookmaker, is_secondary=True))
+    return offers
+
+
 def _extract_espn_odds(comp: dict[str, Any], sport: str) -> list[MarketOffer]:
     offers: list[MarketOffer] = []
     odds_list = comp.get("odds") or []
@@ -172,17 +189,7 @@ def _extract_espn_odds(comp: dict[str, Any], sport: str) -> list[MarketOffer]:
 
     if h_ml and a_ml:
         if sport == "football" and d_ml:
-            offers.append(MarketOffer("1x2", "Home Win", None, h_ml, opposite_odds=a_ml, draw_odds=d_ml, bookmaker=provider))
-            offers.append(MarketOffer("1x2", "Away Win", None, a_ml, opposite_odds=h_ml, draw_odds=d_ml, bookmaker=provider))
-            p_h, p_d, p_a = 1.0 / h_ml, 1.0 / d_ml, 1.0 / a_ml
-            dc_1x = round(1.0 / min(0.95, (p_h + p_d) * 1.02), 3)
-            dc_x2 = round(1.0 / min(0.95, (p_a + p_d) * 1.02), 3)
-            dnb_h = round(1.0 / min(0.95, (p_h / max(1e-6, p_h + p_a)) * 1.045), 3)
-            dnb_a = round(1.0 / min(0.95, (p_a / max(1e-6, p_h + p_a)) * 1.045), 3)
-            offers.append(MarketOffer("double_chance", "Home or Draw (1X)", None, dc_1x, opposite_odds=a_ml, bookmaker=provider, is_secondary=True))
-            offers.append(MarketOffer("double_chance", "Away or Draw (X2)", None, dc_x2, opposite_odds=h_ml, bookmaker=provider, is_secondary=True))
-            offers.append(MarketOffer("dnb", "Home DNB (AH 0.0)", 0.0, dnb_h, opposite_odds=dnb_a, bookmaker=provider, is_secondary=True))
-            offers.append(MarketOffer("dnb", "Away DNB (AH 0.0)", 0.0, dnb_a, opposite_odds=dnb_h, bookmaker=provider, is_secondary=True))
+            offers.extend(_build_football_offers_from_1x2(h_ml, d_ml, a_ml, provider))
         else:
             offers.append(MarketOffer("moneyline", "Home ML", None, h_ml, opposite_odds=a_ml, bookmaker=provider))
             offers.append(MarketOffer("moneyline", "Away ML", None, a_ml, opposite_odds=h_ml, bookmaker=provider))
@@ -220,8 +227,7 @@ def _extract_365scores_odds(game: dict[str, Any], sport: str) -> list[MarketOffe
 
     if "1" in rate_map and "2" in rate_map:
         if sport == "football" and "X" in rate_map:
-            offers.append(MarketOffer("1x2", "Home Win", None, rate_map["1"], opposite_odds=rate_map["2"], draw_odds=rate_map["X"], bookmaker="365scores"))
-            offers.append(MarketOffer("1x2", "Away Win", None, rate_map["2"], opposite_odds=rate_map["1"], draw_odds=rate_map["X"], bookmaker="365scores"))
+            offers.extend(_build_football_offers_from_1x2(rate_map["1"], rate_map["X"], rate_map["2"], "365scores"))
         else:
             offers.append(MarketOffer("moneyline", "Home ML", None, rate_map["1"], opposite_odds=rate_map["2"], bookmaker="365scores"))
             offers.append(MarketOffer("moneyline", "Away ML", None, rate_map["2"], opposite_odds=rate_map["1"], bookmaker="365scores"))
@@ -273,7 +279,6 @@ def _load_sackmann_tennis_ratings(client: httpx.Client) -> dict[str, dict[str, A
             wp = _get_player(w_name)
             lp = _get_player(l_name)
 
-            # Update overall & surface-specific Elo (K=28)
             for k in ("elo_all", s_key):
                 exp_w = 1.0 / (1.0 + 10.0 ** ((lp[k] - wp[k]) / 400.0))
                 wp[k] += 28.0 * (1.0 - exp_w)
@@ -282,7 +287,6 @@ def _load_sackmann_tennis_ratings(client: httpx.Client) -> dict[str, dict[str, A
             wp["matches"] += 1
             lp["matches"] += 1
 
-            # Accumulate serve/return point win rates for Markov Chain pricing
             try:
                 w_svpt = float(row.get("w_svpt") or 0)
                 w_1won = float(row.get("w_1stWon") or 0)
@@ -303,24 +307,97 @@ def _load_sackmann_tennis_ratings(client: httpx.Client) -> dict[str, dict[str, A
             except ValueError:
                 pass
 
-    # Finalize serve/return percentages
     for p in ratings.values():
         p["serve_pct"] = round(p["sv_pts_won"] / p["sv_pts_tot"], 4) if p["sv_pts_tot"] > 50 else None
         p["return_pct"] = round(p["ret_pts_won"] / p["ret_pts_tot"], 4) if p["ret_pts_tot"] > 50 else None
     return ratings
 
 
-def fetch_football_slate(client: httpx.Client, date_str: str) -> tuple[list[CanonicalMatch], FeedHealth]:
-    matches: list[CanonicalMatch] = []
-    errors: list[str] = []
-    espn_date = date_str.replace("-", "")
+def _football_completeness(h_stats: dict[str, Any], a_stats: dict[str, Any], offers: list[MarketOffer]) -> float:
+    score = 0.35
+    has_xg = ("xg_for" in h_stats and "xg_for" in a_stats)
+    has_elo = ("club_elo" in h_stats and "club_elo" in a_stats)
+    has_wr = (h_stats.get("win_pct") is not None and a_stats.get("win_pct") is not None)
+    if has_xg:
+        score += 0.25
+    if has_elo:
+        score += 0.15
+    elif has_wr:
+        score += 0.20
+    if offers:
+        score += 0.25
+    return round(min(1.0, score), 2)
 
+
+def fetch_football_slate(client: httpx.Client, date_str: str) -> tuple[list[CanonicalMatch], FeedHealth]:
+    """Fetch worldwide football via 4-source keyless scraper (Open-Matchday + Understat + ClubElo + 365Scores) + ESPN."""
+    scraped = run_football_scraper(client, date_str)
+    profiles = scraped["team_profiles"]
+    meta = scraped["meta"]
+    by_key: dict[str, CanonicalMatch] = {}
+
+    def _enrich_context(h_st: dict[str, Any], a_st: dict[str, Any]) -> dict[str, Any]:
+        ctx: dict[str, Any] = {}
+        if all(k in h_st and k in a_st for k in ("corners_for", "corners_against")):
+            ctx["expected_corners"] = round(
+                (h_st["corners_for"] + a_st["corners_against"] + a_st["corners_for"] + h_st["corners_against"]) / 2.0, 2
+            )
+        if all(k in h_st and k in a_st for k in ("shots_for", "shots_against")):
+            ctx["expected_shots"] = round(
+                (h_st["shots_for"] + a_st["shots_against"] + a_st["shots_for"] + h_st["shots_against"]) / 2.0, 2
+            )
+        return ctx
+
+    # 1. Merge fixtures + odds from Open-Matchday & 365Scores
+    for fx in scraped["fixtures"]:
+        h_name, a_name = fx["home_team"], fx["away_team"]
+        kickoff = fx["kickoff_utc"]
+        key = make_match_key("football", kickoff, h_name, a_name)
+        h_st = dict(profiles.get(canon_team(h_name), {}))
+        a_st = dict(profiles.get(canon_team(a_name), {}))
+
+        offers: list[MarketOffer] = []
+        if fx.get("odds_1x2"):
+            oh, od, oa = fx["odds_1x2"]
+            offers.extend(_build_football_offers_from_1x2(oh, od, oa, fx["source"]))
+        if fx.get("odds_ou25"):
+            o25, u25 = fx["odds_ou25"]
+            offers.append(MarketOffer("total", "Over 2.5", 2.5, o25, opposite_odds=u25, bookmaker=fx["source"]))
+            offers.append(MarketOffer("total", "Under 2.5", 2.5, u25, opposite_odds=o25, bookmaker=fx["source"]))
+        if fx.get("odds_btts"):
+            by, bn = fx["odds_btts"]
+            offers.append(MarketOffer("btts", "BTTS Yes", None, by, opposite_odds=bn, bookmaker=fx["source"], is_secondary=True))
+            offers.append(MarketOffer("btts", "BTTS No", None, bn, opposite_odds=by, bookmaker=fx["source"], is_secondary=True))
+
+        if key in by_key:
+            existing = by_key[key]
+            existing_types = {o.market_type for o in existing.offers}
+            for o in offers:
+                if o.market_type not in existing_types:
+                    existing.offers.append(o)
+            existing.data_completeness = _football_completeness(existing.home_stats, existing.away_stats, existing.offers)
+        else:
+            by_key[key] = CanonicalMatch(
+                match_key=key,
+                sport="football",
+                league=fx["league"],
+                kickoff_utc=kickoff,
+                home_team=h_name,
+                away_team=a_name,
+                home_stats=h_st,
+                away_stats=a_st,
+                context=_enrich_context(h_st, a_st),
+                offers=offers,
+                data_completeness=_football_completeness(h_st, a_st, offers),
+            )
+
+    # 2. Enrich / add from ESPN 12-league scoreboard
+    espn_date = date_str.replace("-", "")
     for slug, league_name in ESPN_FOOTBALL_LEAGUES:
         url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
         try:
             data = _get_json(client, url, params={"dates": espn_date})
-        except Exception as exc:
-            errors.append(f"{slug}:{exc}")
+        except Exception:
             continue
 
         for event in data.get("events", []):
@@ -340,35 +417,57 @@ def fetch_football_slate(client: httpx.Client, date_str: str) -> tuple[list[Cano
             home_name = (home.get("team") or {}).get("displayName", "Home")
             away_name = (away.get("team") or {}).get("displayName", "Away")
             kickoff = comp.get("date") or event.get("date") or f"{date_str}T00:00:00Z"
+            key = make_match_key("football", kickoff, home_name, away_name)
 
             h_wr, h_gp = parse_record_win_pct(((home.get("records") or [{}])[0]).get("summary"))
             a_wr, a_gp = parse_record_win_pct(((away.get("records") or [{}])[0]).get("summary"))
             offers = _extract_espn_odds(comp, "football")
 
-            completeness = 0.45
-            if h_wr is not None and a_wr is not None and min(h_gp, a_gp) >= 5:
-                completeness += 0.30
-            if offers:
-                completeness += 0.25
+            h_st = dict(profiles.get(canon_team(home_name), {}))
+            a_st = dict(profiles.get(canon_team(away_name), {}))
+            if h_wr is not None:
+                h_st.setdefault("win_pct", h_wr)
+                h_st.setdefault("games_played", h_gp)
+            if a_wr is not None:
+                a_st.setdefault("win_pct", a_wr)
+                a_st.setdefault("games_played", a_gp)
+            if home.get("form"):
+                h_st.setdefault("form", home.get("form"))
+            if away.get("form"):
+                a_st.setdefault("form", away.get("form"))
 
-            matches.append(
-                CanonicalMatch(
-                    match_key=make_match_key("football", kickoff, home_name, away_name),
+            if key in by_key:
+                existing = by_key[key]
+                for k, v in h_st.items():
+                    existing.home_stats.setdefault(k, v)
+                for k, v in a_st.items():
+                    existing.away_stats.setdefault(k, v)
+                existing_types = {o.market_type for o in existing.offers}
+                for o in offers:
+                    if o.market_type not in existing_types:
+                        existing.offers.append(o)
+                existing.data_completeness = _football_completeness(existing.home_stats, existing.away_stats, existing.offers)
+            else:
+                ctx = _enrich_context(h_st, a_st)
+                ctx["league_slug"] = slug
+                by_key[key] = CanonicalMatch(
+                    match_key=key,
                     sport="football",
                     league=league_name,
                     kickoff_utc=kickoff,
                     home_team=home_name,
                     away_team=away_name,
-                    home_stats={"win_pct": h_wr, "games_played": h_gp, "form": home.get("form", "")},
-                    away_stats={"win_pct": a_wr, "games_played": a_gp, "form": away.get("form", "")},
-                    context={"league_slug": slug},
+                    home_stats=h_st,
+                    away_stats=a_st,
+                    context=ctx,
                     offers=offers,
-                    data_completeness=round(min(1.0, completeness), 2),
+                    data_completeness=_football_completeness(h_st, a_st, offers),
                 )
-            )
 
-    status = "OK" if matches else ("FAIL" if len(errors) == len(ESPN_FOOTBALL_LEAGUES) else "EMPTY")
-    return matches, FeedHealth("espn_soccer", "football", status, len(matches), "; ".join(errors[:2]))
+    matches = list(by_key.values())
+    src_label = f"scraper(om:{meta['open_matchday_leagues']}L,us:{meta['understat_teams']},elo:{meta['clubelo_teams']},365:{meta['scores365_fixtures']})"
+    status = "OK" if matches else "EMPTY"
+    return matches, FeedHealth(src_label, "football", status, len(matches))
 
 
 def fetch_basketball_slate(client: httpx.Client, date_str: str) -> tuple[list[CanonicalMatch], FeedHealth]:
@@ -377,7 +476,6 @@ def fetch_basketball_slate(client: httpx.Client, date_str: str) -> tuple[list[Ca
     espn_date = date_str.replace("-", "")
     source_used = "espn_nba"
 
-    # 1. ESPN NBA (rich records + spreads/totals)
     try:
         data = _get_json(client, "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard", params={"dates": espn_date})
         for event in data.get("events", []):
@@ -412,7 +510,6 @@ def fetch_basketball_slate(client: httpx.Client, date_str: str) -> tuple[list[Ca
     except Exception:
         pass
 
-    # 2. 365Scores hidden web JSON (expands to global basketball + odds)
     try:
         dt_365 = datetime.strptime(date_str, "%Y-%m-%d").strftime("%d/%m/%Y")
         data365 = _get_json(
@@ -424,12 +521,10 @@ def fetch_basketball_slate(client: httpx.Client, date_str: str) -> tuple[list[Ca
         if games365:
             source_used = "365scores+espn"
         for g in games365:
-            if g.get("statusGroup") != 2:  # 2 = scheduled/pre-match in 365Scores
+            if g.get("statusGroup") != 2:
                 continue
-            h_comp = g.get("homeCompetitor") or {}
-            a_comp = g.get("awayCompetitor") or {}
-            h_name = h_comp.get("name") or ""
-            a_name = a_comp.get("name") or ""
+            h_name = (g.get("homeCompetitor") or {}).get("name") or ""
+            a_name = (g.get("awayCompetitor") or {}).get("name") or ""
             if not h_name or not a_name:
                 continue
             kickoff = g.get("startTime") or f"{date_str}T00:00:00Z"
@@ -510,7 +605,6 @@ def fetch_tennis_slate(client: httpx.Client, date_str: str) -> tuple[list[Canoni
                         data_completeness=round(min(1.0, completeness), 2),
                     )
 
-    # Enrich tennis odds from 365Scores Tennis (sportId=3)
     try:
         dt_365 = datetime.strptime(date_str, "%Y-%m-%d").strftime("%d/%m/%Y")
         data365 = _get_json(
@@ -577,7 +671,6 @@ def fetch_hockey_slate(client: httpx.Client, date_str: str) -> tuple[list[Canoni
     except Exception:
         pass
 
-    # Pull ESPN NHL odds map by normalized matchup
     espn_odds_map: dict[str, list[MarketOffer]] = {}
     try:
         e_data = _get_json(client, "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard", params={"dates": date_str.replace("-", "")})
@@ -638,7 +731,6 @@ def fetch_snooker_slate(client: httpx.Client, date_str: str) -> tuple[list[Canon
     """Fetch upcoming Main Tour snooker matches + Money Rankings from api.snooker.org."""
     headers = {"X-Requested-By": "EdgeScoutPersonalResearch"}
     rankings: dict[int, int] = {}
-    players: dict[int, str] = {}
 
     try:
         rk_list = _get_json(client, "https://api.snooker.org/", params={"rt": "MoneyRankings", "s": date_str[:4]}, headers=headers)
@@ -665,8 +757,8 @@ def fetch_snooker_slate(client: httpx.Client, date_str: str) -> tuple[list[Canon
         p2_id = m.get("Player2ID")
         if not p1_id or not p2_id:
             continue
-        p1_name = players.get(p1_id) or f"Player {p1_id}"
-        p2_name = players.get(p2_id) or f"Player {p2_id}"
+        p1_name = f"Player {p1_id}"
+        p2_name = f"Player {p2_id}"
         kickoff = m.get("ScheduledDate") or f"{date_str}T00:00:00Z"
         if not str(kickoff).startswith(date_str):
             continue

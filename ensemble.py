@@ -112,7 +112,6 @@ def _tennis_game_hold_prob(p_point: float) -> float:
 
 def _tennis_set_win_prob(hold_a: float, hold_b: float) -> float:
     """Exact Markov DP for winning a 6-game set (with tiebreak at 6-6) given hold probabilities."""
-    # State (games_a, games_b, server_is_a)
     memo: dict[tuple[int, int, bool], float] = {}
     p_tb = hold_a / max(1e-6, hold_a + hold_b)
 
@@ -135,29 +134,70 @@ def _tennis_set_win_prob(hold_a: float, hold_b: float) -> float:
 
 
 def _score_football(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | None, str, dict[str, Any]]:
-    h_wr = match.home_stats.get("win_pct")
-    a_wr = match.away_stats.get("win_pct")
-    if h_wr is None or a_wr is None:
+    hs, a_s = match.home_stats, match.away_stats
+    h_wr, a_wr = hs.get("win_pct"), a_s.get("win_pct")
+    h_elo, a_elo = hs.get("club_elo"), a_s.get("club_elo")
+    h_xg_f, h_xg_a = hs.get("xg_for"), hs.get("xg_against")
+    a_xg_f, a_xg_a = a_s.get("xg_for"), a_s.get("xg_against")
+    h_gf, h_ga = hs.get("gf_pg"), hs.get("ga_pg")
+    a_gf, a_ga = a_s.get("gf_pg"), a_s.get("ga_pg")
+
+    has_xg = isinstance(h_xg_f, (int, float)) and isinstance(a_xg_f, (int, float))
+    has_goals = all(isinstance(v, (int, float)) for v in (h_gf, h_ga, a_gf, a_ga))
+    has_elo = isinstance(h_elo, (int, float)) and isinstance(a_elo, (int, float))
+    has_wr = h_wr is not None and a_wr is not None
+
+    if not (has_xg or has_goals or has_elo or has_wr):
         return None, "", {}
 
-    h_form = _form_score(match.home_stats.get("form", ""))
-    a_form = _form_score(match.away_stats.get("form", ""))
-    h_xg = match.home_stats.get("xg_for")
-    a_xg = match.away_stats.get("xg_for")
+    h_form = _form_score(hs.get("form", ""))
+    a_form = _form_score(a_s.get("form", ""))
+    diff = ((0.65 * h_wr + 0.35 * h_form) - (0.65 * a_wr + 0.35 * a_form)) if has_wr else (
+        ((h_elo - a_elo) / 400.0) if has_elo else 0.0
+    )
 
-    # Engine 1: Dixon-Coles xG/Strength Poisson
-    diff = (0.65 * h_wr + 0.35 * h_form) - (0.65 * a_wr + 0.35 * a_form)
-    lam_h = float(h_xg) if isinstance(h_xg, (int, float)) else max(0.55, min(2.90, 1.48 + 0.95 * diff))
-    lam_a = float(a_xg) if isinstance(a_xg, (int, float)) else max(0.45, min(2.50, 1.15 - 0.85 * diff))
+    # Engine 1: Dixon-Coles Bivariate Poisson driven by scraped xG/xGA + actual goal rates
+    if has_xg and isinstance(h_xg_a, (int, float)) and isinstance(a_xg_a, (int, float)):
+        xg_lam_h = 0.5 * (float(h_xg_f) + float(a_xg_a)) * 1.07
+        xg_lam_a = 0.5 * (float(a_xg_f) + float(h_xg_a)) * 0.93
+        if has_goals:
+            g_lam_h = 0.5 * (float(h_gf) + float(a_ga)) * 1.07
+            g_lam_a = 0.5 * (float(a_gf) + float(h_ga)) * 0.93
+            lam_h = 0.65 * xg_lam_h + 0.35 * g_lam_h
+            lam_a = 0.65 * xg_lam_a + 0.35 * g_lam_a
+        else:
+            lam_h, lam_a = xg_lam_h, xg_lam_a
+    elif has_xg:
+        lam_h, lam_a = float(h_xg_f), float(a_xg_f)
+    elif has_goals:
+        lam_h = 0.5 * (float(h_gf) + float(a_ga)) * 1.07
+        lam_a = 0.5 * (float(a_gf) + float(h_ga)) * 0.93
+    else:
+        lam_h = 1.48 + 0.95 * diff
+        lam_a = 1.15 - 0.85 * diff
+
+    lam_h = max(0.45, min(3.20, lam_h))
+    lam_a = max(0.35, min(2.80, lam_a))
+
     grid = _dixon_coles_grid(lam_h, lam_a)
     p_home = float(np.tril(grid, k=-1).sum())
     p_draw = float(np.trace(grid))
     p_away = float(np.triu(grid, k=1).sum())
 
-    # Engine 2: Dynamic Elo / Form Logistic
-    p_elo_home = _sigmoid(1.85 * diff + 0.28)
-    p_elo_dc_1x = min(0.95, p_elo_home + 0.24 * (1.0 - abs(diff)))
-    p_elo_dc_x2 = min(0.95, (1.0 - p_elo_home) + 0.24 * (1.0 - abs(diff)))
+    # Engine 2: ClubElo Logistic (true ClubElo ratings + 65pt home-field advantage; falls back to form/win-rate)
+    if has_elo:
+        p_elo_home = 1.0 / (1.0 + 10.0 ** ((float(a_elo) - (float(h_elo) + 65.0)) / 400.0))
+        elo_key = "club_elo"
+    else:
+        p_elo_home = _sigmoid(1.85 * diff + 0.28)
+        elo_key = "elo_form"
+
+    # Approximate 3-way Elo draw share peaking ~0.27 when evenly matched
+    draw_share = max(0.14, 0.27 * math.exp(-3.0 * ((p_elo_home - 0.5) ** 2)))
+    p_elo_h3 = p_elo_home * (1.0 - draw_share)
+    p_elo_a3 = (1.0 - p_elo_home) * (1.0 - draw_share)
+    p_elo_dc_1x = min(0.96, p_elo_h3 + draw_share)
+    p_elo_dc_x2 = min(0.96, p_elo_a3 + draw_share)
 
     mtype = offer.market_type
     sel = offer.selection.lower()
@@ -165,26 +205,29 @@ def _score_football(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | 
 
     if mtype == "1x2":
         p_dc = p_home if "home" in sel else p_away
-        p_el = p_elo_home if "home" in sel else (1.0 - p_elo_home)
-        p = log_odds_pool([(p_dc, 0.65), (p_el, 0.35)])
-        engines = {"dixon_coles": round(p_dc * 100, 1), "elo_form": round(p_el * 100, 1)}
+        p_el = p_elo_h3 if "home" in sel else p_elo_a3
+        p = log_odds_pool([(p_dc, 0.60), (p_el, 0.40)])
+        engines = {"dixon_coles": round(p_dc * 100, 1), elo_key: round(p_el * 100, 1)}
     elif mtype == "double_chance":
         is_h = "home" in sel or "1x" in sel
         p_dc = (p_home + p_draw) if is_h else (p_away + p_draw)
         p_el = p_elo_dc_1x if is_h else p_elo_dc_x2
-        p = log_odds_pool([(p_dc, 0.65), (p_el, 0.35)])
-        engines = {"dixon_coles": round(p_dc * 100, 1), "elo_form": round(p_el * 100, 1)}
+        p = log_odds_pool([(p_dc, 0.60), (p_el, 0.40)])
+        engines = {"dixon_coles": round(p_dc * 100, 1), elo_key: round(p_el * 100, 1)}
     elif mtype == "dnb":
         p_dc = (p_home / max(1e-6, p_home + p_away)) if "home" in sel else (p_away / max(1e-6, p_home + p_away))
         p_el = p_elo_home if "home" in sel else (1.0 - p_elo_home)
-        p = log_odds_pool([(p_dc, 0.65), (p_el, 0.35)])
-        engines = {"dixon_coles": round(p_dc * 100, 1), "elo_form": round(p_el * 100, 1)}
+        p = log_odds_pool([(p_dc, 0.60), (p_el, 0.40)])
+        engines = {"dixon_coles": round(p_dc * 100, 1), elo_key: round(p_el * 100, 1)}
     elif mtype == "total" and offer.line is not None:
         goals_mat = np.add.outer(np.arange(grid.shape[0]), np.arange(grid.shape[1]))
         p = float(grid[goals_mat > offer.line].sum()) if "over" in sel else float(grid[goals_mat < offer.line].sum())
         engines = {"dixon_coles_totals": round(p * 100, 1)}
+    elif mtype == "btts":
+        p_btts_yes = float(1.0 - grid[0, :].sum() - grid[:, 0].sum() + grid[0, 0])
+        p = p_btts_yes if "yes" in sel else (1.0 - p_btts_yes)
+        engines = {"dixon_coles_btts": round(p * 100, 1)}
     elif mtype in ("corners", "shots") and offer.line is not None:
-        # Negative Binomial secondary engine for overdispersed count markets
         mean_val = float(match.context.get(f"expected_{mtype}", 9.5 if mtype == "corners" else 23.0))
         r_disp = 6.0 if mtype == "corners" else 10.0
         p_nb = r_disp / (r_disp + mean_val)
@@ -193,11 +236,15 @@ def _score_football(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | 
     else:
         return None, "", {}
 
-    dossier = {
-        "engines": engines,
-        "metrics": f"xG {lam_h:.2f}-{lam_a:.2f} | Form H:{match.home_stats.get('form') or '-'} A:{match.away_stats.get('form') or '-'}",
-    }
-    return p, f"Football Ensemble (xG {lam_h:.2f}-{lam_a:.2f})", dossier
+    metric_parts = [f"xG {lam_h:.2f}-{lam_a:.2f}"]
+    if has_elo:
+        metric_parts.append(f"ClubElo {h_elo:.0f} vs {a_elo:.0f}")
+    if "expected_corners" in match.context:
+        metric_parts.append(f"Exp Corners {match.context['expected_corners']:.1f}")
+    metric_parts.append(f"Form H:{hs.get('form') or '-'} A:{a_s.get('form') or '-'}")
+
+    dossier = {"engines": engines, "metrics": " | ".join(metric_parts)}
+    return p, f"Football Ensemble ({metric_parts[0]})", dossier
 
 
 def _score_basketball(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | None, str, dict[str, Any]]:
@@ -206,11 +253,8 @@ def _score_basketball(match: CanonicalMatch, offer: MarketOffer) -> tuple[float 
     if h_wr is None or a_wr is None:
         return None, "", {}
 
-    # Engine 1: Net-Rating / Margin Normal Model
     exp_margin = 2.6 + (h_wr - a_wr) * 18.0
     sigma_margin = 11.5
-
-    # Engine 2: Logistic Win-Rate Power Model
     p_log_home = _sigmoid(2.9 * (h_wr - a_wr) + 0.32)
 
     mtype = offer.market_type
@@ -240,7 +284,6 @@ def _score_tennis(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | No
     engines: dict[str, float] = {}
     pool_inputs: list[tuple[float, float]] = []
 
-    # Engine 1: Surface-Split Elo (from Sackmann DB)
     if isinstance(e1, (int, float)) and isinstance(e2, (int, float)):
         p_elo_1 = 1.0 / (1.0 + 10.0 ** ((e2 - e1) / 400.0))
         engines[f"elo_{surface}"] = round(p_elo_1 * 100, 1)
@@ -250,7 +293,6 @@ def _score_tennis(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | No
         engines["log_rank"] = round(p_rk_1 * 100, 1)
         pool_inputs.append((p_rk_1, 0.45))
 
-    # Engine 2: Hold/Break Markov Chain (from Sackmann serve & return point stats)
     sv1, rt1 = match.home_stats.get("serve_pct"), match.home_stats.get("return_pct")
     sv2, rt2 = match.away_stats.get("serve_pct"), match.away_stats.get("return_pct")
     p_set_1: float | None = None
@@ -261,7 +303,6 @@ def _score_tennis(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | No
         hold_a = _tennis_game_hold_prob(p_pt_a)
         hold_b = _tennis_game_hold_prob(p_pt_b)
         p_set_1 = _tennis_set_win_prob(hold_a, hold_b)
-        # Best-of-3 match win probability from set probability
         p_markov_1 = (p_set_1**2) * (1.0 + 2.0 * (1.0 - p_set_1))
         engines["hold_break_markov"] = round(p_markov_1 * 100, 1)
         pool_inputs.append((p_markov_1, 0.50))
@@ -296,7 +337,6 @@ def _score_hockey(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | No
     p_h_reg = float(np.tril(grid, k=-1).sum())
     p_draw = float(np.trace(grid))
     p_a_reg = float(np.triu(grid, k=1).sum())
-    # Include OT/SO share (52% home edge in OT)
     p_h_ml = p_h_reg + 0.52 * p_draw
     p_a_ml = p_a_reg + 0.48 * p_draw
 
@@ -321,9 +361,7 @@ def _score_snooker(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | N
 
     best_of = int(match.context.get("best_of") or 7)
     frames_to_win = (best_of // 2) + 1
-    # Frame-win probability from Money Ranking gap
     p_frame_1 = _sigmoid(0.38 * (math.log(r2 + 3.0) - math.log(r1 + 3.0)))
-    # Exact negative-binomial / binomial match-win probability for Best-of-N frames
     p1_match = float(1.0 - binom.cdf(frames_to_win - 1, best_of, p_frame_1))
 
     sel = offer.selection.lower()

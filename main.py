@@ -21,15 +21,19 @@ def run_sweep(mode: str, date_str: str | None = None, dry_run: bool = False) -> 
     run_date = date_str or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     cfg = CorridorConfig(
         min_calibrated_prob=float(os.getenv("MIN_CAL_PROB", "0.60")),
-        min_odds=float(os.getenv("MIN_ODDS", "1.32")),
-        max_odds=float(os.getenv("MAX_ODDS", "2.15")),
+        min_odds=float(os.getenv("MIN_ODDS", "1.25")),
+        max_odds=float(os.getenv("MAX_ODDS", "2.10")),
         min_ev=float(os.getenv("MIN_EV", "0.025")),
-        max_ev_clean=float(os.getenv("MAX_EV_CLEAN", "0.14")),
+        max_ev_clean=float(os.getenv("MAX_EV_CLEAN", "0.15")),
         max_vig_pct=float(os.getenv("MAX_VIG_PCT", "8.5")),
     )
 
     matches, health = fetch_all_slates(run_date)
+    feed_summary = " | ".join(f"{h.sport.upper()}({h.source}): {h.status} ({h.count})" for h in health)
+    print(f"[Feeds] Scanned {len(matches)} total matches — {feed_summary}")
+
     qualified, quarantined = score_and_filter_slate(matches, cfg)
+    print(f"[Ensemble] Qualified: {len(qualified)} | Quarantined: {len(quarantined)}")
 
     out_path = Path(__file__).parent / "web" / "data" / "latest.json"
     export_web_snapshot(out_path, run_date, mode, len(matches), qualified, quarantined, health, cfg)
