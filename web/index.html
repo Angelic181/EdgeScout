@@ -46,6 +46,7 @@
     main { max-width: 720px; margin: 0 auto; padding: 14px 16px calc(32px + env(safe-area-inset-bottom)); }
     .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
     .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 8px; text-align: center; }
+    .kpi.clickable { cursor: pointer; }
     .kpi-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
     .kpi-val { font-size: 16px; font-weight: 700; margin-top: 4px; }
     .controls { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 12px; scrollbar-width: none; }
@@ -55,6 +56,29 @@
       background: var(--surface); color: var(--muted); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer;
     }
     button.pill.active { background: var(--accent); border-color: var(--accent); color: #0B0D10; }
+    .slate-tools { display: none; margin-bottom: 12px; }
+    .slate-tools.visible { display: block; }
+    .search-input {
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 16px;
+      margin-bottom: 8px;
+      outline: none;
+    }
+    .search-input::placeholder { color: var(--muted); }
+    .search-input:focus { border-color: var(--accent); }
+    .sub-controls { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+    .sub-controls::-webkit-scrollbar { display: none; }
+    button.sub-pill {
+      min-height: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer;
+    }
+    button.sub-pill.active { background: var(--text); border-color: var(--text); color: #0B0D10; }
     .notice { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 10px; cursor: pointer; }
     .card-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 6px; gap: 8px; }
@@ -64,10 +88,11 @@
     .tier-SOLID { background: #451A03; color: #FCD34D; }
     .tier-VALUE { background: #0C4A6E; color: #7DD3FC; }
     .tier-SHORTLIST { background: #1E293B; color: #93C5FD; }
+    .tier-MODEL { background: #1E293B; color: #CBD5E1; }
     .matchup { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
-    .pick-row { display: flex; justify-content: space-between; align-items: center; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+    .pick-row { display: flex; justify-content: space-between; align-items: center; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; gap: 10px; }
     .pick-name { font-size: 15px; font-weight: 700; color: var(--accent); }
-    .odds-box { text-align: right; }
+    .odds-box { text-align: right; flex-shrink: 0; }
     .odds-main { font-size: 17px; font-weight: 700; }
     .odds-fair { font-size: 11px; color: var(--muted); }
     .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; font-size: 12px; }
@@ -98,19 +123,40 @@
     <div class="kpi-grid">
       <div class="kpi"><div class="kpi-label">Scanned</div><div class="kpi-val mono" id="kpi-scanned">-</div></div>
       <div class="kpi"><div class="kpi-label">+EV</div><div class="kpi-val mono pos" id="kpi-qual">-</div></div>
-      <div class="kpi"><div class="kpi-label">Shortlist</div><div class="kpi-val mono neutral" id="kpi-sl">-</div></div>
-      <div class="kpi"><div class="kpi-label">Avg P(cal)</div><div class="kpi-val mono" id="kpi-prob">-</div></div>
+      <div class="kpi clickable" id="kpi-sl-box"><div class="kpi-label">Shortlist</div><div class="kpi-val mono neutral" id="kpi-sl">-</div></div>
+      <div class="kpi clickable" id="kpi-fs-box"><div class="kpi-label">Full Slate</div><div class="kpi-val mono warn" id="kpi-fs">-</div></div>
     </div>
 
     <div class="controls" id="sport-filters">
       <button class="pill active" data-sport="all">All</button>
       <button class="pill" data-sport="shortlist">Shortlist</button>
+      <button class="pill" data-sport="full_slate" id="pill-full-slate">Full Slate</button>
       <button class="pill" data-sport="football">Football</button>
       <button class="pill" data-sport="basketball">Basketball</button>
       <button class="pill" data-sport="tennis">Tennis</button>
       <button class="pill" data-sport="hockey">Hockey</button>
       <button class="pill" data-sport="snooker">Snooker</button>
       <button class="pill" data-sport="quarantined">Quarantined</button>
+    </div>
+
+    <div class="slate-tools" id="slate-tools">
+      <input
+        type="search"
+        id="slate-search"
+        class="search-input"
+        placeholder="Search team or league..."
+        autocomplete="off"
+        autocorrect="off"
+        spellcheck="false"
+      />
+      <div class="sub-controls" id="slate-subfilters">
+        <button class="sub-pill active" data-sub="all">All Sports</button>
+        <button class="sub-pill" data-sub="football">Football</button>
+        <button class="sub-pill" data-sub="basketball">Basketball</button>
+        <button class="sub-pill" data-sub="tennis">Tennis</button>
+        <button class="sub-pill" data-sub="hockey">Hockey</button>
+        <button class="sub-pill" data-sub="snooker">Snooker</button>
+      </div>
     </div>
 
     <div id="cards"></div>
@@ -120,24 +166,42 @@
   <script>
     let snapshot = null;
     let activeFilter = "all";
+    let slateSport = "all";
+    let slateQuery = "";
+
+    function esc(v) {
+      return String(v ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
 
     function formatTime(iso) {
       if (!iso) return "";
       const d = new Date(iso);
-      return isNaN(d) ? iso : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      return isNaN(d) ? esc(iso) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    }
+
+    function setMainFilter(filter) {
+      activeFilter = filter;
+      document.querySelectorAll("#sport-filters button.pill").forEach(b => {
+        b.classList.toggle("active", b.dataset.sport === filter);
+      });
+      render();
     }
 
     function renderDossier(p) {
       const d = p.dossier || {};
       const engines = Object.entries(d.engines || {})
-        .map(([k, v]) => `<span class="engine-chip mono">${k}: ${v}%</span>`)
+        .map(([k, v]) => `<span class="engine-chip mono">${esc(k)}: ${esc(v)}%</span>`)
         .join("");
       return `
         <div class="dossier">
-          <div><strong>Proof:</strong> ${d.metrics || p.rationale}</div>
+          <div><strong>Proof:</strong> ${esc(d.metrics || p.rationale)}</div>
           <div class="engine-row">
             ${engines}
-            ${d.market_fair_pct ? `<span class="engine-chip mono">market_fair: ${d.market_fair_pct}%</span>` : ""}
+            ${d.market_fair_pct ? `<span class="engine-chip mono">market_fair: ${esc(d.market_fair_pct)}%</span>` : ""}
           </div>
         </div>
       `;
@@ -157,16 +221,16 @@
           <article class="card" onclick="this.classList.toggle('open')">
             <div class="card-top">
               <div class="badges">
-                <span class="badge">${p.sport} · ${p.league}</span>
-                ${p.tier ? `<span class="badge tier-${p.tier}">${p.tier}</span>` : ""}
+                <span class="badge">${esc(p.sport)} · ${esc(p.league)}</span>
+                ${p.tier ? `<span class="badge tier-${esc(p.tier)}">${esc(p.tier)}</span>` : ""}
               </div>
               <span class="mono">${formatTime(p.kickoff_utc)}</span>
             </div>
-            <div class="matchup">${p.matchup}</div>
+            <div class="matchup">${esc(p.matchup)}</div>
             <div class="pick-row">
               <div>
-                <div class="pick-name">${p.selection}</div>
-                <div style="font-size:11px;color:var(--muted);margin-top:2px;">${p.market_type.toUpperCase()} · ${p.bookmaker}</div>
+                <div class="pick-name">${esc(p.selection)}</div>
+                <div style="font-size:11px;color:var(--muted);margin-top:2px;">${esc((p.market_type || "").toUpperCase())} · ${esc(p.bookmaker)}</div>
               </div>
               <div class="odds-box mono">
                 <div class="odds-main">${Number(p.book_odds).toFixed(2)}</div>
@@ -179,8 +243,89 @@
               <div class="m-item"><div class="m-lbl">Vig</div><div class="m-val">${Number(p.vig_pct).toFixed(1)}%</div></div>
               <div class="m-item"><div class="m-lbl">1/4 Kelly</div><div class="m-val">${Number(p.kelly_quarter_pct).toFixed(1)}%</div></div>
             </div>
-            <div class="rationale">${p.rationale} · Tap for engine dossier</div>
+            <div class="rationale">${esc(p.rationale)} · Tap for engine dossier</div>
             ${renderDossier(p)}
+          </article>
+        `;
+      }).join("");
+    }
+
+    function renderFullSlateCards(allItems) {
+      const container = document.getElementById("cards");
+      const q = slateQuery.trim().toLowerCase();
+      const filtered = allItems.filter(p => {
+        if (slateSport !== "all" && p.sport !== slateSport) return false;
+        if (!q) return true;
+        return (
+          (p.matchup || "").toLowerCase().includes(q) ||
+          (p.league || "").toLowerCase().includes(q) ||
+          (p.top_lean || "").toLowerCase().includes(q)
+        );
+      });
+
+      if (!filtered.length) {
+        container.innerHTML = `<div class="empty">No full-slate model predictions match your filter.</div>`;
+        return;
+      }
+
+      const notice = `<div class="notice">Showing ${filtered.length} of ${allItems.length} scored model predictions across all 5 sports (sorted by top model confidence). Tap any card for full metrics.</div>`;
+      container.innerHTML = notice + filtered.map(p => {
+        const isFb = p.sport === "football";
+        const bookStr = p.book_odds != null ? Number(p.book_odds).toFixed(2) : "-";
+        const fairStr = p.fair_odds != null ? Number(p.fair_odds).toFixed(2) : "-";
+        const subLine = p.book_odds != null
+          ? `Book ${bookStr} · Fair ${fairStr}`
+          : `Fair ${fairStr}`;
+
+        const metricsStrip = isFb ? `
+          <div class="metrics mono">
+            <div class="m-item"><div class="m-lbl">Home</div><div class="m-val">${Number(p.home_pct).toFixed(1)}%</div></div>
+            <div class="m-item"><div class="m-lbl">Draw</div><div class="m-val">${Number(p.draw_pct).toFixed(1)}%</div></div>
+            <div class="m-item"><div class="m-lbl">Away</div><div class="m-val">${Number(p.away_pct).toFixed(1)}%</div></div>
+            <div class="m-item"><div class="m-lbl">O2.5</div><div class="m-val">${Number(p.o25_pct).toFixed(1)}%</div></div>
+          </div>
+        ` : `
+          <div class="metrics mono">
+            <div class="m-item"><div class="m-lbl">Home</div><div class="m-val">${Number(p.home_pct).toFixed(1)}%</div></div>
+            <div class="m-item"><div class="m-lbl">Away</div><div class="m-val">${Number(p.away_pct).toFixed(1)}%</div></div>
+            <div class="m-item"><div class="m-lbl">Fair</div><div class="m-val">${fairStr}</div></div>
+            <div class="m-item"><div class="m-lbl">Book</div><div class="m-val">${bookStr}</div></div>
+          </div>
+        `;
+
+        const extraChips = isFb ? `
+          <div class="engine-row">
+            ${p.dc_1x_pct != null ? `<span class="engine-chip mono">1X: ${Number(p.dc_1x_pct).toFixed(1)}%</span>` : ""}
+            ${p.dc_x2_pct != null ? `<span class="engine-chip mono">X2: ${Number(p.dc_x2_pct).toFixed(1)}%</span>` : ""}
+            ${p.btts_pct != null ? `<span class="engine-chip mono">BTTS: ${Number(p.btts_pct).toFixed(1)}%</span>` : ""}
+          </div>
+        ` : "";
+
+        return `
+          <article class="card" onclick="this.classList.toggle('open')">
+            <div class="card-top">
+              <div class="badges">
+                <span class="badge">${esc(p.sport)} · ${esc(p.league)}</span>
+                <span class="badge tier-MODEL">MODEL</span>
+              </div>
+              <span class="mono">${formatTime(p.kickoff_utc)}</span>
+            </div>
+            <div class="matchup">${esc(p.matchup)}</div>
+            <div class="pick-row">
+              <div>
+                <div class="pick-name">${esc(p.top_lean)}</div>
+                <div style="font-size:11px;color:var(--muted);margin-top:2px;">${p.book_odds != null ? "MODEL LEAN · LIVE ODDS" : "MODEL LEAN · NO BOOK ODDS"}</div>
+              </div>
+              <div class="odds-box mono">
+                <div class="odds-main pos">${Number(p.top_prob_pct).toFixed(1)}%</div>
+                <div class="odds-fair">${subLine}</div>
+              </div>
+            </div>
+            ${metricsStrip}
+            <div class="dossier">
+              ${extraChips}
+              <div style="margin-top:${isFb ? "8px" : "0"};"><strong>Metrics:</strong> ${esc(p.metrics || "Standard model output")}</div>
+            </div>
           </article>
         `;
       }).join("");
@@ -191,6 +336,7 @@
       const s = snapshot.summary || {};
       const qualified = snapshot.selections || [];
       const shortlist = snapshot.shortlist || [];
+      const fullSlate = snapshot.full_slate || [];
       const quarantined = snapshot.quarantined || [];
 
       document.getElementById("updated-pill").textContent =
@@ -198,9 +344,15 @@
       document.getElementById("kpi-scanned").textContent = s.matches_scanned ?? 0;
       document.getElementById("kpi-qual").textContent = s.qualified_count ?? qualified.length;
       document.getElementById("kpi-sl").textContent = s.shortlist_count ?? shortlist.length;
-      document.getElementById("kpi-prob").textContent = s.avg_prob_pct ? `${s.avg_prob_pct}%` : "-";
+      document.getElementById("kpi-fs").textContent = s.full_slate_count ?? fullSlate.length;
+      document.getElementById("pill-full-slate").textContent = `Full Slate (${fullSlate.length})`;
 
-      if (activeFilter === "quarantined") {
+      const slateTools = document.getElementById("slate-tools");
+      slateTools.classList.toggle("visible", activeFilter === "full_slate");
+
+      if (activeFilter === "full_slate") {
+        renderFullSlateCards(fullSlate);
+      } else if (activeFilter === "quarantined") {
         renderCards(quarantined);
       } else if (activeFilter === "shortlist") {
         renderCards(shortlist);
@@ -210,7 +362,7 @@
         } else if (shortlist.length) {
           renderCards(
             shortlist,
-            `<div class="notice">0 hard +EV edges on this sweep — showing top calibrated Daily Research Shortlist.</div>`
+            `<div class="notice">0 hard +EV edges on this sweep — showing top calibrated Daily Research Shortlist. Tap Full Slate (${fullSlate.length}) to browse every scored match.</div>`
           );
         } else {
           renderCards([]);
@@ -229,11 +381,25 @@
     document.getElementById("sport-filters").addEventListener("click", (e) => {
       const btn = e.target.closest("button.pill");
       if (!btn) return;
-      document.querySelectorAll("button.pill").forEach(b => b.classList.remove("active"));
+      setMainFilter(btn.dataset.sport);
+    });
+
+    document.getElementById("slate-subfilters").addEventListener("click", (e) => {
+      const btn = e.target.closest("button.sub-pill");
+      if (!btn) return;
+      document.querySelectorAll("#slate-subfilters button.sub-pill").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
-      activeFilter = btn.dataset.sport;
+      slateSport = btn.dataset.sub;
       render();
     });
+
+    document.getElementById("slate-search").addEventListener("input", (e) => {
+      slateQuery = e.target.value;
+      render();
+    });
+
+    document.getElementById("kpi-sl-box").addEventListener("click", () => setMainFilter("shortlist"));
+    document.getElementById("kpi-fs-box").addEventListener("click", () => setMainFilter("full_slate"));
 
     fetch("data/latest.json?t=" + Date.now())
       .then(r => r.json())
