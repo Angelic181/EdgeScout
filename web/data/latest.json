@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-31T19:09:06.552425+00:00",
+  "generated_at": "2026-12-31T21:37:12.151572+00:00",
   "run_date": "2026-12-31",
-  "mode": "morning",
+  "mode": "prematch",
   "corridor": {
     "min_prob_pct": 60.0,
     "odds_band": "1.25 - 2.10",
@@ -9,27 +9,27 @@
     "max_vig_pct": 8.5
   },
   "summary": {
-    "matches_scanned": 189,
+    "matches_scanned": 98,
     "qualified_count": 0,
-    "shortlist_count": 2,
-    "full_slate_count": 34,
+    "shortlist_count": 0,
+    "full_slate_count": 28,
     "quarantined_count": 0,
-    "avg_prob_pct": 59.0,
-    "avg_ev_pct": 12.69
+    "avg_prob_pct": 0.0,
+    "avg_ev_pct": 0.0
   },
   "feed_health": [
     {
-      "source": "scraper(om:143L,us:0,elo:2973,365:73)",
+      "source": "scraper(om:143L,us:0,elo:2973,365:28)",
       "sport": "football",
       "status": "OK",
-      "count": 87,
+      "count": 43,
       "error": ""
     },
     {
       "source": "365scores+espn",
       "sport": "basketball",
       "status": "OK",
-      "count": 77,
+      "count": 31,
       "error": ""
     },
     {
@@ -43,7 +43,7 @@
       "source": "nhl_api",
       "sport": "hockey",
       "status": "OK",
-      "count": 4,
+      "count": 3,
       "error": ""
     },
     {
@@ -55,70 +55,7 @@
     }
   ],
   "selections": [],
-  "shortlist": [
-    {
-      "match_key": "basketball:2026-12-31:minnesotatimberwolves_vs_denvernuggets",
-      "sport": "basketball",
-      "league": "NBA",
-      "kickoff_utc": "2026-12-31T21:00Z",
-      "matchup": "Minnesota Timberwolves vs Denver Nuggets",
-      "market_type": "spread",
-      "selection": "Home +1.5",
-      "bookmaker": "DraftKings",
-      "book_odds": 1.91,
-      "fair_odds": 1.69,
-      "p_model_raw": 0.6774,
-      "p_market": 0.5,
-      "p_calibrated": 0.5917,
-      "edge_pct": 9.17,
-      "ev_pct": 13.01,
-      "vig_pct": 4.71,
-      "kelly_quarter_pct": 3.58,
-      "data_completeness": 1.0,
-      "tier": "SHORTLIST",
-      "status": "SHORTLIST",
-      "rationale": "Hoops Spread Model (+3.8 vs +1.5)",
-      "dossier": {
-        "engines": {
-          "margin_normal": 67.7
-        },
-        "metrics": "Proj Margin +3.8 vs Line +1.5",
-        "model_raw_pct": 67.7,
-        "market_fair_pct": 50.0
-      }
-    },
-    {
-      "match_key": "basketball:2027-01-01:phoenixsuns_vs_newyorkknicks",
-      "sport": "basketball",
-      "league": "NBA",
-      "kickoff_utc": "2027-01-01T02:00Z",
-      "matchup": "Phoenix Suns vs New York Knicks",
-      "market_type": "spread",
-      "selection": "Home +2.5",
-      "bookmaker": "DraftKings",
-      "book_odds": 1.91,
-      "fair_odds": 1.7,
-      "p_model_raw": 0.6713,
-      "p_market": 0.5,
-      "p_calibrated": 0.5883,
-      "edge_pct": 8.83,
-      "ev_pct": 12.37,
-      "vig_pct": 4.71,
-      "kelly_quarter_pct": 3.4,
-      "data_completeness": 1.0,
-      "tier": "SHORTLIST",
-      "status": "SHORTLIST",
-      "rationale": "Hoops Spread Model (+2.6 vs +2.5)",
-      "dossier": {
-        "engines": {
-          "margin_normal": 67.1
-        },
-        "metrics": "Proj Margin +2.6 vs Line +2.5",
-        "model_raw_pct": 67.1,
-        "market_fair_pct": 50.0
-      }
-    }
-  ],
+  "shortlist": [],
   "full_slate": [
     {
       "match_key": "football:2026-12-31:tns_vs_holywell",
@@ -140,23 +77,6 @@
       "metrics": "xG 3.20-0.53 | ClubElo 1700 vs 1351 | Form H:WWWWW A:LLDLL"
     },
     {
-      "match_key": "basketball:2026-12-31:atlantahawks_vs_milwaukeebucks",
-      "sport": "basketball",
-      "league": "NBA",
-      "kickoff_utc": "2026-12-31T20:00Z",
-      "matchup": "Atlanta Hawks vs Milwaukee Bucks",
-      "top_lean": "Atlanta Hawks ML",
-      "top_prob_pct": 82.7,
-      "fair_odds": 1.21,
-      "home_pct": 82.7,
-      "draw_pct": null,
-      "away_pct": 17.3,
-      "o25_pct": null,
-      "btts_pct": null,
-      "book_odds": null,
-      "metrics": "Proj Margin +10.6 pts | Win% 59% vs 15%"
-    },
-    {
       "match_key": "football:2026-12-31:polisitanzania_vs_simba",
       "sport": "football",
       "league": "TAN Ligi Kuu Bara",
@@ -174,23 +94,6 @@
       "dc_x2_pct": 76.1,
       "book_odds": 1.22,
       "metrics": "xG 0.88-1.52 | ClubElo 1473 vs 1621 | Form H:LWLLD A:WWWWD"
-    },
-    {
-      "match_key": "basketball:2026-12-31:clevelandcavaliers_vs_laclippers",
-      "sport": "basketball",
-      "league": "NBA",
-      "kickoff_utc": "2026-12-31T20:00Z",
-      "matchup": "Cleveland Cavaliers vs LA Clippers",
-      "top_lean": "Cleveland Cavaliers ML",
-      "top_prob_pct": 74.3,
-      "fair_odds": 1.35,
-      "home_pct": 74.3,
-      "draw_pct": null,
-      "away_pct": 25.7,
-      "o25_pct": null,
-      "btts_pct": null,
-      "book_odds": null,
-      "metrics": "Proj Margin +7.4 pts | Win% 45% vs 19%"
     },
     {
       "match_key": "basketball:2027-01-01:neworleanspelicans_vs_losangeleslakers",
@@ -455,42 +358,6 @@
       "metrics": "xG 1.53-1.65 | ClubElo 1519 vs 1588 | Form H:WLLDW A:LWWWL"
     },
     {
-      "match_key": "football:2026-12-31:atlante_vs_puebla",
-      "sport": "football",
-      "league": "Club Friendlies",
-      "kickoff_utc": "2026-12-31T15:00:00+00:00",
-      "matchup": "Atlante vs Puebla",
-      "top_lean": "Home or Draw (1X)",
-      "top_prob_pct": 64.2,
-      "fair_odds": 1.56,
-      "home_pct": 36.4,
-      "draw_pct": 27.8,
-      "away_pct": 35.8,
-      "o25_pct": 46.7,
-      "btts_pct": 52.6,
-      "dc_1x_pct": 64.2,
-      "dc_x2_pct": 63.6,
-      "book_odds": null,
-      "metrics": "xG 1.26-1.29 | ClubElo 1422 vs 1471 | Exp Corners 10.9 | Form H:WLLLL A:LLLWD"
-    },
-    {
-      "match_key": "basketball:2026-12-31:minnesotatimberwolves_vs_denvernuggets",
-      "sport": "basketball",
-      "league": "NBA",
-      "kickoff_utc": "2026-12-31T21:00Z",
-      "matchup": "Minnesota Timberwolves vs Denver Nuggets",
-      "top_lean": "Minnesota Timberwolves ML",
-      "top_prob_pct": 62.8,
-      "fair_odds": 1.59,
-      "home_pct": 62.8,
-      "draw_pct": null,
-      "away_pct": 37.2,
-      "o25_pct": null,
-      "btts_pct": null,
-      "book_odds": null,
-      "metrics": "Proj Margin +3.8 pts | Win% 65% vs 58%"
-    },
-    {
       "match_key": "football:2026-12-31:alittihad_vs_altaawoun",
       "sport": "football",
       "league": "SAU Pro League",
@@ -578,23 +445,6 @@
       "metrics": "Elo(Hard) 1482 vs 1498"
     },
     {
-      "match_key": "hockey:2026-12-31:vegasgoldenknights_vs_stlouisblues",
-      "sport": "hockey",
-      "league": "NHL",
-      "kickoff_utc": "2026-12-31T20:00:00Z",
-      "matchup": "Vegas Golden Knights vs St. Louis Blues",
-      "top_lean": "Vegas Golden Knights ML",
-      "top_prob_pct": 57.1,
-      "fair_odds": 1.75,
-      "home_pct": 57.1,
-      "draw_pct": null,
-      "away_pct": 42.9,
-      "o25_pct": null,
-      "btts_pct": null,
-      "book_odds": null,
-      "metrics": "Proj Goals 3.50-3.06 | L10 W: 3-4"
-    },
-    {
       "match_key": "tennis:2027-01-01:rebeccasramkova_vs_polinakudermetova",
       "sport": "tennis",
       "league": "WTA - Brisbane International presented by ANZ",
@@ -678,23 +528,6 @@
       "btts_pct": null,
       "book_odds": null,
       "metrics": "Proj Goals 3.13-3.45 | L10 W: 5-5"
-    },
-    {
-      "match_key": "basketball:2026-12-31:indianapacers_vs_orlandomagic",
-      "sport": "basketball",
-      "league": "NBA",
-      "kickoff_utc": "2026-12-31T20:00Z",
-      "matchup": "Indiana Pacers vs Orlando Magic",
-      "top_lean": "Indiana Pacers ML",
-      "top_prob_pct": 53.6,
-      "fair_odds": 1.87,
-      "home_pct": 53.6,
-      "draw_pct": null,
-      "away_pct": 46.4,
-      "o25_pct": null,
-      "btts_pct": null,
-      "book_odds": null,
-      "metrics": "Proj Margin +1.2 pts | Win% 45% vs 53%"
     },
     {
       "match_key": "hockey:2027-01-01:calgaryflames_vs_winnipegjets",
