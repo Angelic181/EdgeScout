@@ -55,6 +55,7 @@
       background: var(--surface); color: var(--muted); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer;
     }
     button.pill.active { background: var(--accent); border-color: var(--accent); color: #0B0D10; }
+    .notice { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 10px; cursor: pointer; }
     .card-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 6px; gap: 8px; }
     .badges { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -62,6 +63,7 @@
     .tier-BANKER { background: #14532D; color: #86EFAC; }
     .tier-SOLID { background: #451A03; color: #FCD34D; }
     .tier-VALUE { background: #0C4A6E; color: #7DD3FC; }
+    .tier-SHORTLIST { background: #1E293B; color: #93C5FD; }
     .matchup { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
     .pick-row { display: flex; justify-content: space-between; align-items: center; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
     .pick-name { font-size: 15px; font-weight: 700; color: var(--accent); }
@@ -74,6 +76,7 @@
     .m-val { font-size: 13px; font-weight: 700; margin-top: 2px; }
     .pos { color: var(--green); }
     .warn { color: var(--accent); }
+    .neutral { color: var(--blue); }
     .rationale { font-size: 12px; color: var(--muted); margin-top: 8px; }
     .dossier { display: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
     .card.open .dossier { display: block; }
@@ -94,13 +97,14 @@
   <main>
     <div class="kpi-grid">
       <div class="kpi"><div class="kpi-label">Scanned</div><div class="kpi-val mono" id="kpi-scanned">-</div></div>
-      <div class="kpi"><div class="kpi-label">Qualified</div><div class="kpi-val mono pos" id="kpi-qual">-</div></div>
+      <div class="kpi"><div class="kpi-label">+EV</div><div class="kpi-val mono pos" id="kpi-qual">-</div></div>
+      <div class="kpi"><div class="kpi-label">Shortlist</div><div class="kpi-val mono neutral" id="kpi-sl">-</div></div>
       <div class="kpi"><div class="kpi-label">Avg P(cal)</div><div class="kpi-val mono" id="kpi-prob">-</div></div>
-      <div class="kpi"><div class="kpi-label">Avg EV</div><div class="kpi-val mono pos" id="kpi-ev">-</div></div>
     </div>
 
     <div class="controls" id="sport-filters">
       <button class="pill active" data-sport="all">All</button>
+      <button class="pill" data-sport="shortlist">Shortlist</button>
       <button class="pill" data-sport="football">Football</button>
       <button class="pill" data-sport="basketball">Basketball</button>
       <button class="pill" data-sport="tennis">Tennis</button>
@@ -139,25 +143,17 @@
       `;
     }
 
-    function render() {
-      if (!snapshot) return;
-      const s = snapshot.summary || {};
-      document.getElementById("updated-pill").textContent =
-        `${snapshot.run_date || ""} · ${(snapshot.mode || "").toUpperCase()}`;
-      document.getElementById("kpi-scanned").textContent = s.matches_scanned ?? 0;
-      document.getElementById("kpi-qual").textContent = s.qualified_count ?? 0;
-      document.getElementById("kpi-prob").textContent = s.avg_prob_pct ? `${s.avg_prob_pct}%` : "-";
-      document.getElementById("kpi-ev").textContent = s.avg_ev_pct ? `+${s.avg_ev_pct}%` : "-";
-
-      const list = activeFilter === "quarantined"
-        ? (snapshot.quarantined || [])
-        : (snapshot.selections || []).filter(p => activeFilter === "all" || p.sport === activeFilter);
-
+    function renderCards(list, noticeHtml = "") {
       const container = document.getElementById("cards");
       if (!list.length) {
         container.innerHTML = `<div class="empty">No selections in this view for the current sweep.</div>`;
-      } else {
-        container.innerHTML = list.map(p => `
+        return;
+      }
+      container.innerHTML = noticeHtml + list.map(p => {
+        const evVal = Number(p.ev_pct);
+        const evTxt = `${evVal >= 0 ? "+" : ""}${evVal.toFixed(1)}%`;
+        const evCls = p.status === "QUARANTINED" ? "warn" : (evVal > 0 ? "pos" : "neutral");
+        return `
           <article class="card" onclick="this.classList.toggle('open')">
             <div class="card-top">
               <div class="badges">
@@ -179,14 +175,49 @@
             </div>
             <div class="metrics mono">
               <div class="m-item"><div class="m-lbl">P(cal)</div><div class="m-val">${(p.p_calibrated * 100).toFixed(1)}%</div></div>
-              <div class="m-item"><div class="m-lbl">EV</div><div class="m-val ${p.status === 'QUARANTINED' ? 'warn' : 'pos'}">+${Number(p.ev_pct).toFixed(1)}%</div></div>
+              <div class="m-item"><div class="m-lbl">EV</div><div class="m-val ${evCls}">${evTxt}</div></div>
               <div class="m-item"><div class="m-lbl">Vig</div><div class="m-val">${Number(p.vig_pct).toFixed(1)}%</div></div>
               <div class="m-item"><div class="m-lbl">1/4 Kelly</div><div class="m-val">${Number(p.kelly_quarter_pct).toFixed(1)}%</div></div>
             </div>
             <div class="rationale">${p.rationale} · Tap for engine dossier</div>
             ${renderDossier(p)}
           </article>
-        `).join("");
+        `;
+      }).join("");
+    }
+
+    function render() {
+      if (!snapshot) return;
+      const s = snapshot.summary || {};
+      const qualified = snapshot.selections || [];
+      const shortlist = snapshot.shortlist || [];
+      const quarantined = snapshot.quarantined || [];
+
+      document.getElementById("updated-pill").textContent =
+        `${snapshot.run_date || ""} · ${(snapshot.mode || "").toUpperCase()}`;
+      document.getElementById("kpi-scanned").textContent = s.matches_scanned ?? 0;
+      document.getElementById("kpi-qual").textContent = s.qualified_count ?? qualified.length;
+      document.getElementById("kpi-sl").textContent = s.shortlist_count ?? shortlist.length;
+      document.getElementById("kpi-prob").textContent = s.avg_prob_pct ? `${s.avg_prob_pct}%` : "-";
+
+      if (activeFilter === "quarantined") {
+        renderCards(quarantined);
+      } else if (activeFilter === "shortlist") {
+        renderCards(shortlist);
+      } else if (activeFilter === "all") {
+        if (qualified.length) {
+          renderCards(qualified);
+        } else if (shortlist.length) {
+          renderCards(
+            shortlist,
+            `<div class="notice">0 hard +EV edges on this sweep — showing top calibrated Daily Research Shortlist.</div>`
+          );
+        } else {
+          renderCards([]);
+        }
+      } else {
+        const combined = [...qualified, ...shortlist].filter(p => p.sport === activeFilter);
+        renderCards(combined);
       }
 
       const feeds = (snapshot.feed_health || [])
