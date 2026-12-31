@@ -1,9 +1,10 @@
-"""Fast keyless Python Football Scraper for EdgeScout v2.
+"""Fast keyless Python Football Scraper for EdgeScout v2 (Single-ZIP All-Senior Global Loader).
 
 Zero API keys, zero Selenium, zero datacenter-blocked endpoints:
-1. Open-Matchday GitHub CSVs (oladeeayo/open-matchday): 36 global leagues fetched concurrently —
+1. Open-Matchday Single-ZIP Archive (oladeeayo/open-matchday/archive/refs/heads/master.zip):
+   1 HTTP request (~2-3s) pulls all senior worldwide competitions (100+ leagues) —
    2026/27 results, home/away goals, xG, shots, corners, yellow cards, form, fixtures & odds,
-   PLUS fast in-memory Club Elo computed chronologically across all 36 leagues.
+   PLUS fast in-memory Club Elo computed chronologically across every senior league.
 2. 365Scores Hidden Web JSON (sportId=1): Worldwide daily pre-match fixtures + live bookmaker odds.
 """
 
@@ -11,55 +12,20 @@ from __future__ import annotations
 
 import csv
 import io
-import math
 import re
+import zipfile
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from typing import Any
 
 import httpx
 
-OPEN_MATCHDAY_BASE = "https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data"
+OPEN_MATCHDAY_ZIP_URL = "https://github.com/oladeeayo/open-matchday/archive/refs/heads/master.zip"
 
-OPEN_MATCHDAY_LEAGUES: list[tuple[str, str]] = [
-    ("ENG_1_premier-league", "Premier League"),
-    ("ESP_1_la-liga", "La Liga"),
-    ("GER_1_bundesliga", "Bundesliga"),
-    ("ITA_1_serie-a", "Serie A"),
-    ("FRA_1_ligue-1", "Ligue 1"),
-    ("UEFA_1_champions-league", "UEFA Champions League"),
-    ("UEFA_1_europa-league", "UEFA Europa League"),
-    ("UEFA_1_conference-league", "UEFA Conference League"),
-    ("ENG_2_championship", "Championship"),
-    ("ENG_3_league-one", "League One"),
-    ("ENG_4_league-two", "League Two"),
-    ("ESP_2_la-liga-2", "La Liga 2"),
-    ("GER_2_2-bundesliga", "2. Bundesliga"),
-    ("ITA_2_serie-b", "Serie B"),
-    ("FRA_2_ligue-2", "Ligue 2"),
-    ("NED_1_eredivisie", "Eredivisie"),
-    ("POR_1_primeira-liga", "Primeira Liga"),
-    ("BEL_1_pro-league", "Belgian Pro League"),
-    ("TUR_1_super-lig", "Super Lig"),
-    ("SCO_1_premiership", "Scottish Premiership"),
-    ("AUT_1_bundesliga", "Austrian Bundesliga"),
-    ("SUI_1_super-league", "Swiss Super League"),
-    ("DEN_1_superliga", "Danish Superliga"),
-    ("NOR_1_eliteserien", "Eliteserien"),
-    ("SWE_1_allsvenskan", "Allsvenskan"),
-    ("POL_1_ekstraklasa", "Ekstraklasa"),
-    ("GRE_1_super-league", "Super League Greece"),
-    ("CZE_1_first-league", "Czech First League"),
-    ("CRO_1_hnl", "HNL Croatia"),
-    ("AUS_1_a-league", "A-League"),
-    ("BRA_1_serie-a", "Brasileirao Serie A"),
-    ("ARG_1_liga-profesional", "Liga Profesional"),
-    ("USA_1_mls", "MLS"),
-    ("MEX_1_liga-mx", "Liga MX"),
-    ("SAU_1_pro-league", "Saudi Pro League"),
-    ("JPN_1_j1-league", "J1 League"),
-]
+YOUTH_OR_NOISE_PATTERNS = re.compile(
+    r"(u23|u21|u20|u19|u18|u17|youth|junior|reserve|reserves|amateur|regional|oberliga|tercera|primavera|development)",
+    re.IGNORECASE,
+)
 
 TEAM_ALIASES: dict[str, str] = {
     "mancity": "manchestercity",
@@ -106,6 +72,21 @@ def canon_team(name: str) -> str:
     raw = re.sub(r"\b(fc|cf|sc|ac|afc|bc|sk|fk|sv|tsv|vfb|vfl|ssc|ud|cd|rcd|sd|us|as|ss|ogc|rc|olympique|de|del|la|el)\b", " ", raw)
     raw = re.sub(r"[^a-z0-9]+", "", raw)
     return TEAM_ALIASES.get(raw, raw)
+
+
+def is_senior_competition(folder: str) -> bool:
+    """Exclude U21/youth/reserve/amateur/regional noise folders."""
+    return not bool(YOUTH_OR_NOISE_PATTERNS.search(folder))
+
+
+def format_league_name(folder: str) -> str:
+    """Convert 'ENG_1_premier-league' -> 'ENG Premier League'."""
+    parts = folder.split("_", 2)
+    if len(parts) == 3:
+        country, _, slug = parts
+        nice = slug.replace("-", " ").title()
+        return f"{country} {nice}"
+    return folder.replace("-", " ").replace("_", " ").title()
 
 
 def _to_float(val: Any) -> float | None:
@@ -157,7 +138,6 @@ def parse_open_matchday_results(csv_text: str) -> dict[str, dict[str, Any]]:
         a_s["gf"] += ag
         a_s["ga"] += hg
 
-        # In-memory Club Elo update (+65 home advantage, K=24 with margin-of-victory multiplier)
         exp_h = 1.0 / (1.0 + 10.0 ** ((a_s["elo"] - (hs["elo"] + 65.0)) / 400.0))
         if hg > ag:
             actual_h = 1.0
@@ -286,56 +266,63 @@ def parse_open_matchday_fixtures_odds(csv_text: str, date_str: str, league_name:
     return out
 
 
-def _fetch_single_league(folder: str, league_name: str, date_str: str, user_agent: str) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], bool]:
-    headers = {"User-Agent": user_agent, "Accept": "text/csv,text/plain,*/*"}
-    profs: dict[str, dict[str, Any]] = {}
-    fxs: list[dict[str, Any]] = []
-    loaded = False
-
-    with httpx.Client(headers=headers, follow_redirects=True, timeout=8.0) as c:
-        try:
-            r_res = c.get(f"{OPEN_MATCHDAY_BASE}/{folder}/results_2627.csv")
-            if r_res.status_code == 200 and len(r_res.text) > 100:
-                profs = parse_open_matchday_results(r_res.text)
-                loaded = True
-        except Exception:
-            pass
-
-        for fname in ("odds_fixtures_2627.csv", "fixtures_2627.csv"):
-            try:
-                r_fix = c.get(f"{OPEN_MATCHDAY_BASE}/{folder}/{fname}")
-                if r_fix.status_code == 200 and len(r_fix.text) > 40:
-                    fxs = parse_open_matchday_fixtures_odds(r_fix.text, date_str, league_name)
-                    break
-            except Exception:
-                continue
-    return profs, fxs, loaded
-
-
-def scrape_open_matchday(client: httpx.Client, date_str: str) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], int]:
-    """Concurrently scrape 36 global leagues from oladeeayo/open-matchday (~3-5s total)."""
+def parse_open_matchday_zip(zip_bytes: bytes, date_str: str) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], int]:
+    """Parse all senior competition CSVs directly from the single Open-Matchday master.zip archive."""
     team_profiles: dict[str, dict[str, Any]] = {}
     fixtures: list[dict[str, Any]] = []
     leagues_loaded = 0
-    ua = str(client.headers.get("User-Agent", "Mozilla/5.0"))
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        futs = [
-            pool.submit(_fetch_single_league, folder, league_name, date_str, ua)
-            for folder, league_name in OPEN_MATCHDAY_LEAGUES
-        ]
-        for fut in as_completed(futs):
-            try:
-                profs, fxs, loaded = fut.result()
-                if loaded:
-                    leagues_loaded += 1
-                    team_profiles.update(profs)
-                if fxs:
-                    fixtures.extend(fxs)
-            except Exception:
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+        by_folder: dict[str, dict[str, str]] = defaultdict(dict)
+        for name in zf.namelist():
+            # Expected path: open-matchday-master/data/<folder>/<file>.csv
+            parts = name.split("/")
+            if len(parts) < 4 or parts[1] != "data":
                 continue
+            folder, fname = parts[2], parts[3]
+            if not is_senior_competition(folder):
+                continue
+            if fname in ("results_2627.csv", "odds_fixtures_2627.csv", "fixtures_2627.csv"):
+                by_folder[folder][fname] = name
+
+        for folder, files in by_folder.items():
+            league_name = format_league_name(folder)
+            if "results_2627.csv" in files:
+                try:
+                    raw = zf.read(files["results_2627.csv"]).decode("utf-8", errors="ignore")
+                    profs = parse_open_matchday_results(raw)
+                    if profs:
+                        leagues_loaded += 1
+                        for tk, p in profs.items():
+                            # Prefer domestic league profile with larger sample size over cup overlaps
+                            prev = team_profiles.get(tk)
+                            if prev is None or p["games_played"] >= prev["games_played"]:
+                                team_profiles[tk] = p
+                except Exception:
+                    pass
+
+            fix_key = "odds_fixtures_2627.csv" if "odds_fixtures_2627.csv" in files else (
+                "fixtures_2627.csv" if "fixtures_2627.csv" in files else None
+            )
+            if fix_key:
+                try:
+                    raw = zf.read(files[fix_key]).decode("utf-8", errors="ignore")
+                    fixtures.extend(parse_open_matchday_fixtures_odds(raw, date_str, league_name))
+                except Exception:
+                    pass
 
     return team_profiles, fixtures, leagues_loaded
+
+
+def scrape_open_matchday(client: httpx.Client, date_str: str) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], int]:
+    """Download Open-Matchday master.zip in 1 single HTTP request and parse all senior global leagues."""
+    try:
+        resp = client.get(OPEN_MATCHDAY_ZIP_URL, headers={"Accept": "application/zip,*/*"}, timeout=25.0)
+        if resp.status_code == 200 and len(resp.content) > 50_000:
+            return parse_open_matchday_zip(resp.content, date_str)
+    except Exception:
+        pass
+    return {}, [], 0
 
 
 def scrape_365scores_football(client: httpx.Client, date_str: str) -> list[dict[str, Any]]:
@@ -394,7 +381,7 @@ def scrape_365scores_football(client: httpx.Client, date_str: str) -> list[dict[
 
 
 def run_football_scraper(client: httpx.Client, date_str: str) -> dict[str, Any]:
-    """Run fast concurrent Open-Matchday (36 leagues + in-memory Club Elo) + 365Scores football scraper."""
+    """Run 1-request Open-Matchday all-senior ZIP loader + 365Scores football scraper."""
     om_profiles, om_fixtures, om_leagues = scrape_open_matchday(client, date_str)
     scores365_fixtures = scrape_365scores_football(client, date_str)
 
