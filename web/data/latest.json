@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-31T17:51:45.432453+00:00",
+  "generated_at": "2026-12-31T18:11:57.027554+00:00",
   "run_date": "2026-12-31",
   "mode": "morning",
   "corridor": {
@@ -9,25 +9,26 @@
     "max_vig_pct": 8.5
   },
   "summary": {
-    "matches_scanned": 298,
+    "matches_scanned": 252,
     "qualified_count": 0,
+    "shortlist_count": 2,
     "quarantined_count": 0,
-    "avg_prob_pct": 0.0,
-    "avg_ev_pct": 0.0
+    "avg_prob_pct": 59.0,
+    "avg_ev_pct": 12.69
   },
   "feed_health": [
     {
-      "source": "scraper(om:20L,us:0,elo:0,365:131)",
+      "source": "scraper(om:34L,us:0,elo:628,365:108)",
       "sport": "football",
       "status": "OK",
-      "count": 134,
+      "count": 111,
       "error": ""
     },
     {
       "source": "365scores+espn",
       "sport": "basketball",
       "status": "OK",
-      "count": 135,
+      "count": 112,
       "error": ""
     },
     {
@@ -53,5 +54,69 @@
     }
   ],
   "selections": [],
+  "shortlist": [
+    {
+      "match_key": "basketball:2026-12-31:minnesotatimberwolves_vs_denvernuggets",
+      "sport": "basketball",
+      "league": "NBA",
+      "kickoff_utc": "2026-12-31T21:00Z",
+      "matchup": "Minnesota Timberwolves vs Denver Nuggets",
+      "market_type": "spread",
+      "selection": "Home +1.5",
+      "bookmaker": "DraftKings",
+      "book_odds": 1.91,
+      "fair_odds": 1.69,
+      "p_model_raw": 0.6774,
+      "p_market": 0.5,
+      "p_calibrated": 0.5917,
+      "edge_pct": 9.17,
+      "ev_pct": 13.01,
+      "vig_pct": 4.71,
+      "kelly_quarter_pct": 3.58,
+      "data_completeness": 1.0,
+      "tier": "SHORTLIST",
+      "status": "SHORTLIST",
+      "rationale": "Hoops Spread Model (+3.8 vs +1.5)",
+      "dossier": {
+        "engines": {
+          "margin_normal": 67.7
+        },
+        "metrics": "Proj Margin +3.8 vs Line +1.5",
+        "model_raw_pct": 67.7,
+        "market_fair_pct": 50.0
+      }
+    },
+    {
+      "match_key": "basketball:2027-01-01:phoenixsuns_vs_newyorkknicks",
+      "sport": "basketball",
+      "league": "NBA",
+      "kickoff_utc": "2027-01-01T02:00Z",
+      "matchup": "Phoenix Suns vs New York Knicks",
+      "market_type": "spread",
+      "selection": "Home +2.5",
+      "bookmaker": "DraftKings",
+      "book_odds": 1.91,
+      "fair_odds": 1.7,
+      "p_model_raw": 0.6713,
+      "p_market": 0.5,
+      "p_calibrated": 0.5883,
+      "edge_pct": 8.83,
+      "ev_pct": 12.37,
+      "vig_pct": 4.71,
+      "kelly_quarter_pct": 3.4,
+      "data_completeness": 1.0,
+      "tier": "SHORTLIST",
+      "status": "SHORTLIST",
+      "rationale": "Hoops Spread Model (+2.6 vs +2.5)",
+      "dossier": {
+        "engines": {
+          "margin_normal": 67.1
+        },
+        "metrics": "Proj Margin +2.6 vs Line +2.5",
+        "model_raw_pct": 67.1,
+        "market_fair_pct": 50.0
+      }
+    }
+  ],
   "quarantined": []
 }
