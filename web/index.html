@@ -18,7 +18,7 @@
       --muted: #8E98A8;
       --accent: #F59E0B;
       --green: #22C55E;
-      --red: #EF4444;
+      --blue: #38BDF8;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -30,10 +30,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
-    .mono {
-      font-family: ui-monospace, "SF Mono", Menlo, monospace;
-      font-variant-numeric: tabular-nums;
-    }
+    .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
     header {
       position: sticky;
       top: 0;
@@ -42,152 +39,48 @@
       border-bottom: 1px solid var(--border);
       padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
     }
-    .header-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      max-width: 720px;
-      margin: 0 auto;
-    }
-    .brand {
-      font-size: 18px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .dot {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: var(--accent);
-      display: inline-block;
-    }
-    .meta-pill {
-      font-size: 12px;
-      color: var(--muted);
-      background: var(--surface);
-      border: 1px solid var(--border);
-      padding: 5px 10px;
-      border-radius: 999px;
-    }
-    main {
-      max-width: 720px;
-      margin: 0 auto;
-      padding: 14px 16px calc(32px + env(safe-area-inset-bottom));
-    }
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
-      margin-bottom: 14px;
-    }
-    .kpi {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 8px;
-      text-align: center;
-    }
+    .header-row { display: flex; align-items: center; justify-content: space-between; max-width: 720px; margin: 0 auto; }
+    .brand { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); display: inline-block; }
+    .meta-pill { font-size: 12px; color: var(--muted); background: var(--surface); border: 1px solid var(--border); padding: 5px 10px; border-radius: 999px; }
+    main { max-width: 720px; margin: 0 auto; padding: 14px 16px calc(32px + env(safe-area-inset-bottom)); }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+    .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 8px; text-align: center; }
     .kpi-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
     .kpi-val { font-size: 16px; font-weight: 700; margin-top: 4px; }
-    .controls {
-      display: flex;
-      gap: 8px;
-      overflow-x: auto;
-      padding-bottom: 4px;
-      margin-bottom: 12px;
-      scrollbar-width: none;
-    }
+    .controls { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 12px; scrollbar-width: none; }
     .controls::-webkit-scrollbar { display: none; }
     button.pill {
-      min-height: 44px;
-      padding: 0 14px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--muted);
-      font-size: 14px;
-      font-weight: 600;
-      white-space: nowrap;
-      cursor: pointer;
+      min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--muted); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer;
     }
-    button.pill.active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #0B0D10;
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
-      margin-bottom: 10px;
-    }
-    .card-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 12px;
-      color: var(--muted);
-      margin-bottom: 6px;
-    }
-    .badge {
-      font-size: 11px;
-      font-weight: 700;
-      padding: 3px 8px;
-      border-radius: 6px;
-      background: var(--surface-2);
-      color: var(--text);
-      text-transform: uppercase;
-    }
+    button.pill.active { background: var(--accent); border-color: var(--accent); color: #0B0D10; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 10px; cursor: pointer; }
+    .card-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 6px; gap: 8px; }
+    .badges { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: var(--surface-2); color: var(--text); text-transform: uppercase; }
+    .tier-BANKER { background: #14532D; color: #86EFAC; }
+    .tier-SOLID { background: #451A03; color: #FCD34D; }
+    .tier-VALUE { background: #0C4A6E; color: #7DD3FC; }
     .matchup { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
-    .pick-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: var(--surface-2);
-      border-radius: 8px;
-      padding: 10px 12px;
-      margin-bottom: 10px;
-    }
+    .pick-row { display: flex; justify-content: space-between; align-items: center; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
     .pick-name { font-size: 15px; font-weight: 700; color: var(--accent); }
     .odds-box { text-align: right; }
     .odds-main { font-size: 17px; font-weight: 700; }
     .odds-fair { font-size: 11px; color: var(--muted); }
-    .metrics {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 6px;
-      font-size: 12px;
-    }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; font-size: 12px; }
     .m-item { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px; text-align: center; }
     .m-lbl { font-size: 10px; color: var(--muted); }
     .m-val { font-size: 13px; font-weight: 700; margin-top: 2px; }
     .pos { color: var(--green); }
     .warn { color: var(--accent); }
     .rationale { font-size: 12px; color: var(--muted); margin-top: 8px; }
-    .health-bar {
-      margin-top: 16px;
-      padding: 10px 12px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      font-size: 12px;
-      color: var(--muted);
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .empty {
-      text-align: center;
-      padding: 36px 16px;
-      color: var(--muted);
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-    }
+    .dossier { display: none; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+    .card.open .dossier { display: block; }
+    .engine-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .engine-chip { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 11px; color: var(--text); }
+    .health-bar { margin-top: 16px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; font-size: 12px; color: var(--muted); }
+    .empty { text-align: center; padding: 36px 16px; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
   </style>
 </head>
 <body>
@@ -211,6 +104,8 @@
       <button class="pill" data-sport="football">Football</button>
       <button class="pill" data-sport="basketball">Basketball</button>
       <button class="pill" data-sport="tennis">Tennis</button>
+      <button class="pill" data-sport="hockey">Hockey</button>
+      <button class="pill" data-sport="snooker">Snooker</button>
       <button class="pill" data-sport="quarantined">Quarantined</button>
     </div>
 
@@ -226,6 +121,22 @@
       if (!iso) return "";
       const d = new Date(iso);
       return isNaN(d) ? iso : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    }
+
+    function renderDossier(p) {
+      const d = p.dossier || {};
+      const engines = Object.entries(d.engines || {})
+        .map(([k, v]) => `<span class="engine-chip mono">${k}: ${v}%</span>`)
+        .join("");
+      return `
+        <div class="dossier">
+          <div><strong>Proof:</strong> ${d.metrics || p.rationale}</div>
+          <div class="engine-row">
+            ${engines}
+            ${d.market_fair_pct ? `<span class="engine-chip mono">market_fair: ${d.market_fair_pct}%</span>` : ""}
+          </div>
+        </div>
+      `;
     }
 
     function render() {
@@ -247,9 +158,12 @@
         container.innerHTML = `<div class="empty">No selections in this view for the current sweep.</div>`;
       } else {
         container.innerHTML = list.map(p => `
-          <article class="card">
+          <article class="card" onclick="this.classList.toggle('open')">
             <div class="card-top">
-              <span class="badge">${p.sport} · ${p.league}</span>
+              <div class="badges">
+                <span class="badge">${p.sport} · ${p.league}</span>
+                ${p.tier ? `<span class="badge tier-${p.tier}">${p.tier}</span>` : ""}
+              </div>
               <span class="mono">${formatTime(p.kickoff_utc)}</span>
             </div>
             <div class="matchup">${p.matchup}</div>
@@ -269,7 +183,8 @@
               <div class="m-item"><div class="m-lbl">Vig</div><div class="m-val">${Number(p.vig_pct).toFixed(1)}%</div></div>
               <div class="m-item"><div class="m-lbl">1/4 Kelly</div><div class="m-val">${Number(p.kelly_quarter_pct).toFixed(1)}%</div></div>
             </div>
-            <div class="rationale">${p.rationale}</div>
+            <div class="rationale">${p.rationale} · Tap for engine dossier</div>
+            ${renderDossier(p)}
           </article>
         `).join("");
       }
@@ -294,7 +209,7 @@
       .then(data => { snapshot = data; render(); })
       .catch(() => {
         document.getElementById("cards").innerHTML =
-          `<div class="empty">Waiting for first GitHub Actions sweep to publish data/latest.json.</div>`;
+          `<div class="empty">Waiting for sweep data...</div>`;
       });
   </script>
 </body>
