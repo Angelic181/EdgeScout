@@ -3,9 +3,9 @@
 Sources:
 - Football: Keyless 4-source Python scraper (Open-Matchday CSVs + Understat xG + ClubElo + 365Scores) + ESPN fallback
 - Basketball: 365Scores hidden web JSON (global hoops) with ESPN NBA fallback
-- Tennis: ESPN + 365Scores slates enriched by Jeff Sackmann's free ATP/WTA CSV database
+- Tennis: ESPN + 365Scores slates enriched by Sackmann ATP/WTA CSV mirror (Aneeshers/tennis-sackmann-archive)
 - Ice Hockey: Official NHL Public API (api-web.nhle.com/v1)
-- Snooker: Official Snooker.org JSON API (api.snooker.org)
+- Snooker: Official Snooker.org JSON API (api.snooker.org) with real player name lookup
 """
 
 from __future__ import annotations
@@ -42,15 +42,19 @@ ESPN_FOOTBALL_LEAGUES = [
     ("tur.1", "Super Lig"),
 ]
 
+# Active 2026 Sackmann mirrors (original JeffSackmann repo went unavailable in 2026)
 SACKMANN_URLS = {
     "ATP": [
-        "https://raw.githubusercontent.com/JeffSackmann/tennis_atp/master/atp_matches_2026.csv",
-        "https://raw.githubusercontent.com/JeffSackmann/tennis_atp/master/atp_matches_2025.csv",
+        "https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main/atp/atp_matches_2026.csv",
+        "https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main/atp/atp_matches_2025.csv",
+        "https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main/atp/atp_matches_2024.csv",
+        "https://raw.githubusercontent.com/farhadGithub/tennis-atp-data/main/data/raw/atp_matches_2024.csv",
         "https://raw.githubusercontent.com/JeffSackmann/tennis_atp/master/atp_matches_2024.csv",
     ],
     "WTA": [
-        "https://raw.githubusercontent.com/JeffSackmann/tennis_wta/master/wta_matches_2026.csv",
-        "https://raw.githubusercontent.com/JeffSackmann/tennis_wta/master/wta_matches_2025.csv",
+        "https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main/wta/wta_matches_2026.csv",
+        "https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main/wta/wta_matches_2025.csv",
+        "https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main/wta/wta_matches_2024.csv",
         "https://raw.githubusercontent.com/JeffSackmann/tennis_wta/master/wta_matches_2024.csv",
     ],
 }
@@ -235,8 +239,9 @@ def _extract_365scores_odds(game: dict[str, Any], sport: str) -> list[MarketOffe
 
 
 def _load_sackmann_tennis_ratings(client: httpx.Client) -> dict[str, dict[str, Any]]:
-    """Build Surface-Split Elo + Serve Hold / Return Break profiles from Jeff Sackmann's free CSV DB."""
+    """Build Surface-Split Elo + Serve Hold / Return Break profiles from active Sackmann CSV mirrors."""
     ratings: dict[str, dict[str, Any]] = {}
+    csv_headers = {"Accept": "text/csv,text/plain,*/*"}
 
     def _get_player(name: str) -> dict[str, Any]:
         key = normalize_name(name)
@@ -255,57 +260,59 @@ def _load_sackmann_tennis_ratings(client: httpx.Client) -> dict[str, dict[str, A
         return ratings[key]
 
     for tour, urls in SACKMANN_URLS.items():
-        loaded_text = ""
+        loaded_texts: list[str] = []
         for url in urls:
             try:
-                resp = client.get(url, timeout=15.0)
-                if resp.status_code == 200 and len(resp.text) > 500:
-                    loaded_text = resp.text
-                    break
+                resp = client.get(url, headers=csv_headers, timeout=15.0)
+                if resp.status_code == 200 and len(resp.text) > 500 and "winner_name" in resp.text[:400]:
+                    loaded_texts.append(resp.text)
+                    # Load up to 2 recent seasons for solid Elo & serve/return sample size
+                    if len(loaded_texts) >= 2:
+                        break
             except Exception:
                 continue
-        if not loaded_text:
-            continue
 
-        reader = csv.DictReader(io.StringIO(loaded_text))
-        for row in reader:
-            w_name = row.get("winner_name") or ""
-            l_name = row.get("loser_name") or ""
-            if not w_name or not l_name:
-                continue
+        # Process chronologically (oldest loaded season first -> newest)
+        for text in reversed(loaded_texts):
+            reader = csv.DictReader(io.StringIO(text))
+            for row in reader:
+                w_name = row.get("winner_name") or ""
+                l_name = row.get("loser_name") or ""
+                if not w_name or not l_name:
+                    continue
 
-            surface = (row.get("surface") or "Hard").strip().lower()
-            s_key = f"elo_{surface}" if surface in ("hard", "clay", "grass") else "elo_hard"
-            wp = _get_player(w_name)
-            lp = _get_player(l_name)
+                surface = (row.get("surface") or "Hard").strip().lower()
+                s_key = f"elo_{surface}" if surface in ("hard", "clay", "grass") else "elo_hard"
+                wp = _get_player(w_name)
+                lp = _get_player(l_name)
 
-            for k in ("elo_all", s_key):
-                exp_w = 1.0 / (1.0 + 10.0 ** ((lp[k] - wp[k]) / 400.0))
-                wp[k] += 28.0 * (1.0 - exp_w)
-                lp[k] += 28.0 * (0.0 - (1.0 - exp_w))
+                for k in ("elo_all", s_key):
+                    exp_w = 1.0 / (1.0 + 10.0 ** ((lp[k] - wp[k]) / 400.0))
+                    wp[k] += 28.0 * (1.0 - exp_w)
+                    lp[k] += 28.0 * (0.0 - (1.0 - exp_w))
 
-            wp["matches"] += 1
-            lp["matches"] += 1
+                wp["matches"] += 1
+                lp["matches"] += 1
 
-            try:
-                w_svpt = float(row.get("w_svpt") or 0)
-                w_1won = float(row.get("w_1stWon") or 0)
-                w_2won = float(row.get("w_2ndWon") or 0)
-                l_svpt = float(row.get("l_svpt") or 0)
-                l_1won = float(row.get("l_1stWon") or 0)
-                l_2won = float(row.get("l_2ndWon") or 0)
-                if w_svpt > 0 and l_svpt > 0:
-                    wp["sv_pts_won"] += (w_1won + w_2won)
-                    wp["sv_pts_tot"] += w_svpt
-                    lp["ret_pts_won"] += (w_svpt - (w_1won + w_2won))
-                    lp["ret_pts_tot"] += w_svpt
+                try:
+                    w_svpt = float(row.get("w_svpt") or 0)
+                    w_1won = float(row.get("w_1stWon") or 0)
+                    w_2won = float(row.get("w_2ndWon") or 0)
+                    l_svpt = float(row.get("l_svpt") or 0)
+                    l_1won = float(row.get("l_1stWon") or 0)
+                    l_2won = float(row.get("l_2ndWon") or 0)
+                    if w_svpt > 0 and l_svpt > 0:
+                        wp["sv_pts_won"] += (w_1won + w_2won)
+                        wp["sv_pts_tot"] += w_svpt
+                        lp["ret_pts_won"] += (w_svpt - (w_1won + w_2won))
+                        lp["ret_pts_tot"] += w_svpt
 
-                    lp["sv_pts_won"] += (l_1won + l_2won)
-                    lp["sv_pts_tot"] += l_svpt
-                    wp["ret_pts_won"] += (l_svpt - (l_1won + l_2won))
-                    wp["ret_pts_tot"] += l_svpt
-            except ValueError:
-                pass
+                        lp["sv_pts_won"] += (l_1won + l_2won)
+                        lp["sv_pts_tot"] += l_svpt
+                        wp["ret_pts_won"] += (l_svpt - (l_1won + l_2won))
+                        wp["ret_pts_tot"] += l_svpt
+                except ValueError:
+                    pass
 
     for p in ratings.values():
         p["serve_pct"] = round(p["sv_pts_won"] / p["sv_pts_tot"], 4) if p["sv_pts_tot"] > 50 else None
@@ -348,7 +355,6 @@ def fetch_football_slate(client: httpx.Client, date_str: str) -> tuple[list[Cano
             )
         return ctx
 
-    # 1. Merge fixtures + odds from Open-Matchday & 365Scores
     for fx in scraped["fixtures"]:
         h_name, a_name = fx["home_team"], fx["away_team"]
         kickoff = fx["kickoff_utc"]
@@ -391,7 +397,6 @@ def fetch_football_slate(client: httpx.Client, date_str: str) -> tuple[list[Cano
                 data_completeness=_football_completeness(h_st, a_st, offers),
             )
 
-    # 2. Enrich / add from ESPN 12-league scoreboard
     espn_date = date_str.replace("-", "")
     for slug, league_name in ESPN_FOOTBALL_LEAGUES:
         url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
@@ -728,12 +733,14 @@ def fetch_hockey_slate(client: httpx.Client, date_str: str) -> tuple[list[Canoni
 
 
 def fetch_snooker_slate(client: httpx.Client, date_str: str) -> tuple[list[CanonicalMatch], FeedHealth]:
-    """Fetch upcoming Main Tour snooker matches + Money Rankings from api.snooker.org."""
-    headers = {"X-Requested-By": "EdgeScoutPersonalResearch"}
+    """Fetch upcoming Main Tour snooker matches + Money Rankings + Player names from api.snooker.org."""
+    headers = {"X-Requested-By": "EdgeScoutResearch", "Accept": "application/json,*/*"}
+    season_yr = int(date_str[:4]) if int(date_str[5:7]) >= 6 else int(date_str[:4]) - 1
     rankings: dict[int, int] = {}
+    players: dict[int, str] = {}
 
     try:
-        rk_list = _get_json(client, "https://api.snooker.org/", params={"rt": "MoneyRankings", "s": date_str[:4]}, headers=headers)
+        rk_list = _get_json(client, "https://api.snooker.org/", params={"rt": "MoneyRankings", "s": season_yr}, headers=headers)
         if isinstance(rk_list, list):
             for row in rk_list:
                 pid = row.get("PlayerID")
@@ -744,12 +751,35 @@ def fetch_snooker_slate(client: httpx.Client, date_str: str) -> tuple[list[Canon
         pass
 
     try:
-        upcoming = _get_json(client, "https://api.snooker.org/", params={"t": 14, "tr": "main"}, headers=headers)
-    except Exception as exc:
-        return [], FeedHealth("snooker_org", "snooker", "FAIL", 0, str(exc))
+        pl_list = _get_json(client, "https://api.snooker.org/", params={"t": 10, "st": "p", "s": season_yr}, headers=headers)
+        if isinstance(pl_list, list):
+            for row in pl_list:
+                pid = row.get("ID")
+                full = f"{row.get('FirstName', '')} {row.get('LastName', '')}".strip()
+                if isinstance(pid, int) and full:
+                    players[pid] = full
+    except Exception:
+        pass
 
-    if not isinstance(upcoming, list):
-        return [], FeedHealth("snooker_org", "snooker", "EMPTY", 0)
+    upcoming: Any = []
+    last_err = ""
+    for params in ({"t": 14, "tr": "main"}, {"t": 14}, {"t": 7, "tr": "main"}):
+        try:
+            resp = client.get("https://api.snooker.org/", params=params, headers=headers, timeout=12.0)
+            if resp.status_code == 200:
+                text = resp.text.strip()
+                if not text:
+                    continue
+                data = resp.json()
+                if isinstance(data, list) and data:
+                    upcoming = data
+                    break
+        except Exception as exc:
+            last_err = str(exc)[:60]
+            continue
+
+    if not isinstance(upcoming, list) or not upcoming:
+        return [], FeedHealth("snooker_org", "snooker", "EMPTY", 0, last_err)
 
     matches: list[CanonicalMatch] = []
     for m in upcoming[:40]:
@@ -757,8 +787,8 @@ def fetch_snooker_slate(client: httpx.Client, date_str: str) -> tuple[list[Canon
         p2_id = m.get("Player2ID")
         if not p1_id or not p2_id:
             continue
-        p1_name = f"Player {p1_id}"
-        p2_name = f"Player {p2_id}"
+        p1_name = players.get(p1_id) or f"Player {p1_id}"
+        p2_name = players.get(p2_id) or f"Player {p2_id}"
         kickoff = m.get("ScheduledDate") or f"{date_str}T00:00:00Z"
         if not str(kickoff).startswith(date_str):
             continue

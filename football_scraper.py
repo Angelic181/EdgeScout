@@ -3,9 +3,10 @@
 Scrapes & merges 4 free public football sources with zero API keys and zero Selenium:
 1. Open-Matchday GitHub CSVs (oladeeayo/open-matchday): 20 top global leagues —
    2026/27 match results, home/away goals, xG, shots, SOT, corners, cards, fixtures & pre-match odds.
-2. Understat HTML/JSON xG Scraper (understat.com): Big-5 European leagues —
-   team xG, xGA, npxG, PPDA extracted directly from embedded JSON payload.
-3. ClubElo Public CSV API (api.clubelo.com): Live daily ClubElo ratings (~600 European clubs).
+2. Understat JSON/HTML xG Scraper (understat.com/getLeagueData): Big-5 European leagues —
+   team xG, xGA, npxG, PPDA via official XHR JSON endpoint with HTML fallback.
+3. ClubElo Public CSV API (api.clubelo.com): Live daily ClubElo ratings (~600 European clubs)
+   with 1–2 day lookback fallback.
 4. 365Scores Hidden Web JSON (sportId=1): Worldwide daily pre-match fixtures + bookmaker decimal odds.
 """
 
@@ -16,7 +17,7 @@ import io
 import json
 import re
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -48,7 +49,6 @@ OPEN_MATCHDAY_LEAGUES: list[tuple[str, str]] = [
 
 UNDERSTAT_LEAGUES = ["EPL", "La_liga", "Bundesliga", "Serie_A", "Ligue_1"]
 
-# Canonical alias map so ClubElo / Understat / 365Scores / Open-Matchday join cleanly
 TEAM_ALIASES: dict[str, str] = {
     "mancity": "manchestercity",
     "manunited": "manchesterunited",
@@ -125,32 +125,33 @@ def parse_clubelo_csv(csv_text: str) -> dict[str, float]:
 
 
 def scrape_clubelo(client: httpx.Client, date_str: str) -> dict[str, float]:
-    """Fetch live daily ClubElo ratings (zero API key)."""
-    for url in (f"http://api.clubelo.com/{date_str}", "http://api.clubelo.com/"):
-        try:
-            resp = client.get(url, timeout=10.0)
-            if resp.status_code == 200 and "Club,Country" in resp.text[:200]:
-                elos = parse_clubelo_csv(resp.text)
-                if elos:
-                    return elos
-        except Exception:
-            continue
+    """Fetch live daily ClubElo ratings with 1–2 day lookback & CSV Accept header."""
+    base_dt = datetime.strptime(date_str, "%Y-%m-%d")
+    candidate_dates = [
+        (base_dt - timedelta(days=offset)).strftime("%Y-%m-%d")
+        for offset in (0, 1, 2)
+    ]
+    csv_headers = {"Accept": "text/csv,text/plain,*/*"}
+    for d in candidate_dates:
+        for scheme in ("http", "https"):
+            url = f"{scheme}://api.clubelo.com/{d}"
+            try:
+                resp = client.get(url, headers=csv_headers, timeout=12.0)
+                if resp.status_code == 200 and "Club" in resp.text[:200] and "Elo" in resp.text[:200]:
+                    elos = parse_clubelo_csv(resp.text)
+                    if elos:
+                        return elos
+            except Exception:
+                continue
     return {}
 
 
-def parse_understat_teams_html(html: str) -> dict[str, dict[str, float]]:
-    """Extract teamsData JSON embedded inside Understat league HTML page."""
-    match = re.search(r"teamsData\s*=\s*JSON\.parse\('([^']+)'\)", html)
-    if not match:
-        return {}
-    try:
-        decoded = match.group(1).encode("utf-8").decode("unicode_escape")
-        data = json.loads(decoded)
-    except Exception:
-        return {}
-
+def parse_understat_teams_dict(teams_data: dict[str, Any]) -> dict[str, dict[str, float]]:
+    """Compute rolling xG/xGA/npxG/PPDA profiles from Understat teams dict (JSON API or HTML)."""
     profiles: dict[str, dict[str, float]] = {}
-    for team_obj in data.values():
+    for team_obj in teams_data.values():
+        if not isinstance(team_obj, dict):
+            continue
         title = team_obj.get("title") or ""
         history = team_obj.get("history") or []
         if not title or not history:
@@ -179,17 +180,59 @@ def parse_understat_teams_html(html: str) -> dict[str, dict[str, float]]:
     return profiles
 
 
+def parse_understat_teams_html(html: str) -> dict[str, dict[str, float]]:
+    """Fallback: extract teamsData JSON embedded inside Understat league HTML page."""
+    match = re.search(r"teamsData\s*=\s*JSON\.parse\('([^']+)'\)", html)
+    if not match:
+        return {}
+    try:
+        decoded = match.group(1).encode("utf-8").decode("unicode_escape")
+        data = json.loads(decoded)
+    except Exception:
+        return {}
+    return parse_understat_teams_dict(data)
+
+
 def scrape_understat_xg(client: httpx.Client, date_str: str) -> dict[str, dict[str, float]]:
-    """Scrape Big-5 European leagues xG/xGA/npxG directly from Understat HTML (no Selenium)."""
+    """Scrape Big-5 European leagues xG/xGA/npxG via Understat getLeagueData JSON API (HTML fallback)."""
     year = int(date_str[:4])
     month = int(date_str[5:7])
     season = year if month >= 7 else year - 1
     merged: dict[str, dict[str, float]] = {}
 
     for league in UNDERSTAT_LEAGUES:
-        url = f"https://understat.com/league/{league}/{season}"
+        xhr_headers = {
+            "Referer": f"https://understat.com/league/{league}/{season}",
+            "X-Requested-With": "XMLHttpRequest",
+            "Accept": "application/json, text/javascript, */*; q=0.01",
+        }
+        # 1. Primary: 2026 Understat JSON API endpoint
+        got_league = False
         try:
-            resp = client.get(url, timeout=10.0)
+            resp = client.get(
+                f"https://understat.com/getLeagueData/{league}/{season}",
+                headers=xhr_headers,
+                timeout=10.0,
+            )
+            if resp.status_code == 200:
+                payload = resp.json()
+                teams = payload.get("teams") if isinstance(payload, dict) else None
+                if isinstance(teams, dict) and teams:
+                    merged.update(parse_understat_teams_dict(teams))
+                    got_league = True
+        except Exception:
+            pass
+
+        if got_league:
+            continue
+
+        # 2. Fallback: legacy HTML inline teamsData
+        try:
+            resp = client.get(
+                f"https://understat.com/league/{league}/{season}",
+                headers={"Accept": "text/html,*/*"},
+                timeout=10.0,
+            )
             if resp.status_code == 200 and "teamsData" in resp.text:
                 merged.update(parse_understat_teams_html(resp.text))
         except Exception:
@@ -354,30 +397,25 @@ def scrape_open_matchday(client: httpx.Client, date_str: str) -> tuple[dict[str,
     team_profiles: dict[str, dict[str, Any]] = {}
     fixtures: list[dict[str, Any]] = []
     leagues_loaded = 0
+    csv_headers = {"Accept": "text/csv,text/plain,*/*"}
 
     for folder, league_name in OPEN_MATCHDAY_LEAGUES:
-        # 1. Historical season results for team stats (goals, xG, corners, shots, cards, form)
         try:
-            r_res = client.get(f"{OPEN_MATCHDAY_BASE}/{folder}/results_2627.csv", timeout=8.0)
+            r_res = client.get(f"{OPEN_MATCHDAY_BASE}/{folder}/results_2627.csv", headers=csv_headers, timeout=8.0)
             if r_res.status_code == 200 and len(r_res.text) > 100:
                 team_profiles.update(parse_open_matchday_results(r_res.text))
                 leagues_loaded += 1
         except Exception:
             pass
 
-        # 2. Upcoming fixtures + odds (prefer odds_fixtures_2627.csv, fall back to fixtures_2627.csv)
-        loaded_fix = False
         for fname in ("odds_fixtures_2627.csv", "fixtures_2627.csv"):
             try:
-                r_fix = client.get(f"{OPEN_MATCHDAY_BASE}/{folder}/{fname}", timeout=8.0)
+                r_fix = client.get(f"{OPEN_MATCHDAY_BASE}/{folder}/{fname}", headers=csv_headers, timeout=8.0)
                 if r_fix.status_code == 200 and len(r_fix.text) > 40:
                     fixtures.extend(parse_open_matchday_fixtures_odds(r_fix.text, date_str, league_name))
-                    loaded_fix = True
                     break
             except Exception:
                 continue
-        if loaded_fix:
-            continue
 
     return team_profiles, fixtures, leagues_loaded
 
@@ -406,7 +444,7 @@ def scrape_365scores_football(client: httpx.Client, date_str: str) -> list[dict[
         return out
 
     for g in data.get("games") or []:
-        if g.get("statusGroup") != 2:  # 2 = pre-match scheduled
+        if g.get("statusGroup") != 2:
             continue
         h_name = (g.get("homeCompetitor") or {}).get("name") or ""
         a_name = (g.get("awayCompetitor") or {}).get("name") or ""
@@ -444,14 +482,12 @@ def run_football_scraper(client: httpx.Client, date_str: str) -> dict[str, Any]:
     club_elos = scrape_clubelo(client, date_str)
     scores365_fixtures = scrape_365scores_football(client, date_str)
 
-    # Merge team profiles: open-matchday base + Understat xG + ClubElo ratings
     all_keys = set(om_profiles.keys()) | set(understat_xg.keys()) | set(club_elos.keys())
     merged_profiles: dict[str, dict[str, Any]] = {}
     for tk in all_keys:
         prof = dict(om_profiles.get(tk, {}))
         us = understat_xg.get(tk)
         if us:
-            # Prefer Understat xG/npxG/PPDA when available (gold-standard shot-based xG)
             prof["xg_for"] = us["xg_for"]
             prof["xg_against"] = us["xg_against"]
             prof["npxg_for"] = us["npxg_for"]
