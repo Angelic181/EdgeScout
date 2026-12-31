@@ -1,4 +1,4 @@
-"""Industry-standard 5-sport multi-engine ensembles, probability calibration, +EV Corridor & Daily Research Shortlist."""
+"""Industry-standard 5-sport multi-engine ensembles, probability calibration, +EV Corridor, Shortlist & Full Slate."""
 
 from __future__ import annotations
 
@@ -22,11 +22,10 @@ class CorridorConfig:
     max_vig_pct: float = 8.5            # Rejects high-vig exotic traps
     min_completeness: float = 0.65      # Rejects matches missing stats/odds inputs
     market_prior_weight: float = 0.50   # Log-odds pooling weight on sharp market prior
-    # Daily Research Shortlist (high-confidence calibrated predictions even on tight-line days)
     shortlist_min_prob: float = 0.58
     shortlist_min_odds: float = 1.20
     shortlist_max_odds: float = 2.15
-    shortlist_min_ev: float = -0.035    # Near-fair market price (-3.5% to +2.4% EV)
+    shortlist_min_ev: float = -0.035
     shortlist_max_items: int = 8
 
 
@@ -50,7 +49,7 @@ class ScoredSelection:
     vig_pct: float
     kelly_quarter_pct: float
     data_completeness: float
-    tier: str    # "BANKER" (>=72%) | "SOLID" (65-71.9%) | "VALUE" (60-64.9%) | "SHORTLIST"
+    tier: str    # "BANKER" | "SOLID" | "VALUE" | "SHORTLIST"
     status: str  # "QUALIFIED" | "SHORTLIST" | "QUARANTINED"
     rationale: str
     dossier: dict[str, Any] = field(default_factory=dict)
@@ -66,7 +65,6 @@ def _sigmoid(x: float) -> float:
 
 
 def log_odds_pool(probs_and_weights: list[tuple[float, float]]) -> float:
-    """Industry-standard Log-Opinion Pool for combining multiple independent probability engines."""
     total_w = sum(w for _, w in probs_and_weights)
     if total_w <= 0:
         return 0.5
@@ -137,7 +135,7 @@ def _tennis_set_win_prob(hold_a: float, hold_b: float) -> float:
     return 0.5 * dp(0, 0, True) + 0.5 * dp(0, 0, False)
 
 
-def _score_football(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | None, str, dict[str, Any]]:
+def _compute_football_model(match: CanonicalMatch) -> dict[str, Any] | None:
     hs, a_s = match.home_stats, match.away_stats
     h_wr, a_wr = hs.get("win_pct"), a_s.get("win_pct")
     h_elo, a_elo = hs.get("club_elo"), a_s.get("club_elo")
@@ -152,7 +150,7 @@ def _score_football(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | 
     has_wr = h_wr is not None and a_wr is not None
 
     if not (has_xg or has_goals or has_elo or has_wr):
-        return None, "", {}
+        return None
 
     h_form = _form_score(hs.get("form", ""))
     a_form = _form_score(a_s.get("form", ""))
@@ -183,9 +181,9 @@ def _score_football(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | 
     lam_a = max(0.35, min(2.80, lam_a))
 
     grid = _dixon_coles_grid(lam_h, lam_a)
-    p_home = float(np.tril(grid, k=-1).sum())
-    p_draw = float(np.trace(grid))
-    p_away = float(np.triu(grid, k=1).sum())
+    p_home_dc = float(np.tril(grid, k=-1).sum())
+    p_draw_dc = float(np.trace(grid))
+    p_away_dc = float(np.triu(grid, k=1).sum())
 
     if has_elo:
         p_elo_home = 1.0 / (1.0 + 10.0 ** ((float(a_elo) - (float(h_elo) + 65.0)) / 400.0))
@@ -197,6 +195,54 @@ def _score_football(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | 
     draw_share = max(0.14, 0.27 * math.exp(-3.0 * ((p_elo_home - 0.5) ** 2)))
     p_elo_h3 = p_elo_home * (1.0 - draw_share)
     p_elo_a3 = (1.0 - p_elo_home) * (1.0 - draw_share)
+
+    p_home = log_odds_pool([(p_home_dc, 0.60), (p_elo_h3, 0.40)])
+    p_away = log_odds_pool([(p_away_dc, 0.60), (p_elo_a3, 0.40)])
+    p_draw = max(0.05, 1.0 - p_home - p_away)
+    norm_tot = p_home + p_draw + p_away
+    p_home, p_draw, p_away = p_home / norm_tot, p_draw / norm_tot, p_away / norm_tot
+
+    goals_mat = np.add.outer(np.arange(grid.shape[0]), np.arange(grid.shape[1]))
+    p_o25 = float(grid[goals_mat > 2.5].sum())
+    p_btts = float(1.0 - grid[0, :].sum() - grid[:, 0].sum() + grid[0, 0])
+
+    metric_parts = [f"xG {lam_h:.2f}-{lam_a:.2f}"]
+    if has_elo:
+        metric_parts.append(f"ClubElo {h_elo:.0f} vs {a_elo:.0f}")
+    if "expected_corners" in match.context:
+        metric_parts.append(f"Exp Corners {match.context['expected_corners']:.1f}")
+    metric_parts.append(f"Form H:{hs.get('form') or '-'} A:{a_s.get('form') or '-'}")
+
+    return {
+        "grid": grid,
+        "lam_h": lam_h,
+        "lam_a": lam_a,
+        "p_home_dc": p_home_dc,
+        "p_draw_dc": p_draw_dc,
+        "p_away_dc": p_away_dc,
+        "p_elo_home": p_elo_home,
+        "p_elo_h3": p_elo_h3,
+        "p_elo_a3": p_elo_a3,
+        "draw_share": draw_share,
+        "elo_key": elo_key,
+        "p_home": p_home,
+        "p_draw": p_draw,
+        "p_away": p_away,
+        "p_o25": p_o25,
+        "p_btts": p_btts,
+        "metric_parts": metric_parts,
+    }
+
+
+def _score_football(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | None, str, dict[str, Any]]:
+    fm = _compute_football_model(match)
+    if not fm:
+        return None, "", {}
+
+    grid = fm["grid"]
+    p_home_dc, p_draw_dc, p_away_dc = fm["p_home_dc"], fm["p_draw_dc"], fm["p_away_dc"]
+    p_elo_home, p_elo_h3, p_elo_a3, draw_share = fm["p_elo_home"], fm["p_elo_h3"], fm["p_elo_a3"], fm["draw_share"]
+    elo_key = fm["elo_key"]
     p_elo_dc_1x = min(0.96, p_elo_h3 + draw_share)
     p_elo_dc_x2 = min(0.96, p_elo_a3 + draw_share)
 
@@ -205,18 +251,18 @@ def _score_football(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | 
     engines: dict[str, float] = {}
 
     if mtype == "1x2":
-        p_dc = p_home if "home" in sel else p_away
+        p_dc = p_home_dc if "home" in sel else p_away_dc
         p_el = p_elo_h3 if "home" in sel else p_elo_a3
         p = log_odds_pool([(p_dc, 0.60), (p_el, 0.40)])
         engines = {"dixon_coles": round(p_dc * 100, 1), elo_key: round(p_el * 100, 1)}
     elif mtype == "double_chance":
         is_h = "home" in sel or "1x" in sel
-        p_dc = (p_home + p_draw) if is_h else (p_away + p_draw)
+        p_dc = (p_home_dc + p_draw_dc) if is_h else (p_away_dc + p_draw_dc)
         p_el = p_elo_dc_1x if is_h else p_elo_dc_x2
         p = log_odds_pool([(p_dc, 0.60), (p_el, 0.40)])
         engines = {"dixon_coles": round(p_dc * 100, 1), elo_key: round(p_el * 100, 1)}
     elif mtype == "dnb":
-        p_dc = (p_home / max(1e-6, p_home + p_away)) if "home" in sel else (p_away / max(1e-6, p_home + p_away))
+        p_dc = (p_home_dc / max(1e-6, p_home_dc + p_away_dc)) if "home" in sel else (p_away_dc / max(1e-6, p_home_dc + p_away_dc))
         p_el = p_elo_home if "home" in sel else (1.0 - p_elo_home)
         p = log_odds_pool([(p_dc, 0.60), (p_el, 0.40)])
         engines = {"dixon_coles": round(p_dc * 100, 1), elo_key: round(p_el * 100, 1)}
@@ -225,8 +271,7 @@ def _score_football(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | 
         p = float(grid[goals_mat > offer.line].sum()) if "over" in sel else float(grid[goals_mat < offer.line].sum())
         engines = {"dixon_coles_totals": round(p * 100, 1)}
     elif mtype == "btts":
-        p_btts_yes = float(1.0 - grid[0, :].sum() - grid[:, 0].sum() + grid[0, 0])
-        p = p_btts_yes if "yes" in sel else (1.0 - p_btts_yes)
+        p = fm["p_btts"] if "yes" in sel else (1.0 - fm["p_btts"])
         engines = {"dixon_coles_btts": round(p * 100, 1)}
     elif mtype in ("corners", "shots") and offer.line is not None:
         mean_val = float(match.context.get(f"expected_{mtype}", 9.5 if mtype == "corners" else 23.0))
@@ -237,15 +282,8 @@ def _score_football(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | 
     else:
         return None, "", {}
 
-    metric_parts = [f"xG {lam_h:.2f}-{lam_a:.2f}"]
-    if has_elo:
-        metric_parts.append(f"ClubElo {h_elo:.0f} vs {a_elo:.0f}")
-    if "expected_corners" in match.context:
-        metric_parts.append(f"Exp Corners {match.context['expected_corners']:.1f}")
-    metric_parts.append(f"Form H:{hs.get('form') or '-'} A:{a_s.get('form') or '-'}")
-
-    dossier = {"engines": engines, "metrics": " | ".join(metric_parts)}
-    return p, f"Football Ensemble ({metric_parts[0]})", dossier
+    dossier = {"engines": engines, "metrics": " | ".join(fm["metric_parts"])}
+    return p, f"Football Ensemble ({fm['metric_parts'][0]})", dossier
 
 
 def _score_basketball(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | None, str, dict[str, Any]]:
@@ -375,6 +413,101 @@ def _score_snooker(match: CanonicalMatch, offer: MarketOffer) -> tuple[float | N
     return p, f"Snooker Frame Markov (Bo{best_of})", dossier
 
 
+def build_full_slate_predictions(matches: list[CanonicalMatch]) -> list[dict[str, Any]]:
+    """Compute full match-level model predictions for every match with stats (with or without bookmaker odds)."""
+    slate: list[dict[str, Any]] = []
+
+    for m in matches:
+        matchup = f"{m.home_team} vs {m.away_team}"
+        ml_home = next((o for o in m.offers if o.market_type in ("1x2", "moneyline") and "home" in o.selection.lower()), None)
+        ml_away = next((o for o in m.offers if o.market_type in ("1x2", "moneyline") and "away" in o.selection.lower()), None)
+
+        if m.sport == "football":
+            fm = _compute_football_model(m)
+            if not fm:
+                continue
+            ph, pd, pa = fm["p_home"], fm["p_draw"], fm["p_away"]
+            p1x, px2 = ph + pd, pa + pd
+            po25, pbtts = fm["p_o25"], fm["p_btts"]
+            candidates = [
+                (f"{m.home_team} Win", ph),
+                (f"{m.away_team} Win", pa),
+                ("Home or Draw (1X)", p1x),
+                ("Away or Draw (X2)", px2),
+                ("Over 2.5 Goals", po25),
+                ("Under 2.5 Goals", 1.0 - po25),
+                ("BTTS Yes", pbtts),
+            ]
+            # Pick cleanest high-confidence lean (prefer outright win if >=58%, else best secondary)
+            if max(ph, pa) >= 0.58:
+                top_lean, top_p = (f"{m.home_team} Win", ph) if ph >= pa else (f"{m.away_team} Win", pa)
+            else:
+                top_lean, top_p = max(candidates[2:], key=lambda x: x[1])
+
+            slate.append({
+                "match_key": m.match_key,
+                "sport": "football",
+                "league": m.league,
+                "kickoff_utc": m.kickoff_utc,
+                "matchup": matchup,
+                "top_lean": top_lean,
+                "top_prob_pct": round(top_p * 100.0, 1),
+                "fair_odds": round(1.0 / max(0.05, top_p), 2),
+                "home_pct": round(ph * 100.0, 1),
+                "draw_pct": round(pd * 100.0, 1),
+                "away_pct": round(pa * 100.0, 1),
+                "o25_pct": round(po25 * 100.0, 1),
+                "btts_pct": round(pbtts * 100.0, 1),
+                "dc_1x_pct": round(p1x * 100.0, 1),
+                "dc_x2_pct": round(px2 * 100.0, 1),
+                "book_odds": round(ml_home.odds, 2) if (ml_home and "home" in top_lean.lower()) else (
+                    round(ml_away.odds, 2) if (ml_away and "away" in top_lean.lower()) else None
+                ),
+                "metrics": " | ".join(fm["metric_parts"]),
+            })
+        else:
+            dummy_h = MarketOffer("moneyline", "Home ML", None, 1.90)
+            scorer = {
+                "basketball": _score_basketball,
+                "tennis": _score_tennis,
+                "hockey": _score_hockey,
+                "snooker": _score_snooker,
+            }.get(m.sport)
+            if not scorer:
+                continue
+            p_h, rationale, dossier = scorer(m, dummy_h)
+            if p_h is None:
+                continue
+            p_a = 1.0 - p_h
+            if p_h >= p_a:
+                top_lean, top_p = f"{m.home_team} ML", p_h
+                b_odds = round(ml_home.odds, 2) if ml_home else None
+            else:
+                top_lean, top_p = f"{m.away_team} ML", p_a
+                b_odds = round(ml_away.odds, 2) if ml_away else None
+
+            slate.append({
+                "match_key": m.match_key,
+                "sport": m.sport,
+                "league": m.league,
+                "kickoff_utc": m.kickoff_utc,
+                "matchup": matchup,
+                "top_lean": top_lean,
+                "top_prob_pct": round(top_p * 100.0, 1),
+                "fair_odds": round(1.0 / max(0.05, top_p), 2),
+                "home_pct": round(p_h * 100.0, 1),
+                "draw_pct": None,
+                "away_pct": round(p_a * 100.0, 1),
+                "o25_pct": None,
+                "btts_pct": None,
+                "book_odds": b_odds,
+                "metrics": dossier.get("metrics") or rationale,
+            })
+
+    slate.sort(key=lambda r: r["top_prob_pct"], reverse=True)
+    return slate
+
+
 def score_and_filter_slate(
     matches: list[CanonicalMatch],
     config: CorridorConfig | None = None,
@@ -501,7 +634,6 @@ def score_and_filter_slate(
     qualified = sorted(qualified_by_match.values(), key=lambda s: (s.p_calibrated * s.ev_pct), reverse=True)
     quarantined.sort(key=lambda s: s.ev_pct, reverse=True)
 
-    # Exclude matches already in qualified or quarantined from Daily Research Shortlist
     used_keys = set(qualified_by_match.keys()) | {q.match_key for q in quarantined}
     shortlist = [s for k, s in shortlist_by_match.items() if k not in used_keys]
     shortlist.sort(key=lambda s: (s.p_calibrated + 0.5 * (s.ev_pct / 100.0)), reverse=True)

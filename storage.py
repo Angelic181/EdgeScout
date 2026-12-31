@@ -223,10 +223,12 @@ def export_web_snapshot(
     health: list[FeedHealth],
     cfg: CorridorConfig,
     shortlist: list[ScoredSelection] | None = None,
+    full_slate: list[dict[str, Any]] | None = None,
 ) -> Path:
     """Export lightweight JSON payload consumed by the mobile PWA (zero exposed DB keys)."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     sl = shortlist or []
+    fs = full_slate or []
     basis = qualified if qualified else sl
     avg_prob = round(sum(s.p_calibrated for s in basis) / len(basis) * 100.0, 1) if basis else 0.0
     avg_ev = round(sum(s.ev_pct for s in basis) / len(basis), 2) if basis else 0.0
@@ -245,6 +247,7 @@ def export_web_snapshot(
             "matches_scanned": matches_scanned,
             "qualified_count": len(qualified),
             "shortlist_count": len(sl),
+            "full_slate_count": len(fs),
             "quarantined_count": len(quarantined),
             "avg_prob_pct": avg_prob,
             "avg_ev_pct": avg_ev,
@@ -252,6 +255,7 @@ def export_web_snapshot(
         "feed_health": [asdict(h) for h in health],
         "selections": [asdict(s) for s in qualified],
         "shortlist": [asdict(s) for s in sl],
+        "full_slate": fs,
         "quarantined": [asdict(s) for s in quarantined],
     }
     output_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -306,7 +310,6 @@ def format_telegram_digest(
 
 
 def _resolve_telegram_chat_id(client: httpx.Client, token: str) -> str:
-    """Resolve chat_id from env, Turso kv_config, or auto-discover from latest /start in getUpdates."""
     env_cid = os.getenv("TELEGRAM_CHAT_ID", "").strip()
     if env_cid:
         return env_cid

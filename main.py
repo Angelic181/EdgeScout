@@ -7,7 +7,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ensemble import CorridorConfig, score_and_filter_slate
+from ensemble import CorridorConfig, build_full_slate_predictions, score_and_filter_slate
 from feeds import fetch_all_slates
 from storage import (
     TursoClient,
@@ -33,10 +33,25 @@ def run_sweep(mode: str, date_str: str | None = None, dry_run: bool = False) -> 
     print(f"[Feeds] Scanned {len(matches)} total matches — {feed_summary}")
 
     qualified, quarantined, shortlist = score_and_filter_slate(matches, cfg)
-    print(f"[Ensemble] Qualified: {len(qualified)} | Shortlist: {len(shortlist)} | Quarantined: {len(quarantined)}")
+    full_slate = build_full_slate_predictions(matches)
+    print(
+        f"[Ensemble] Qualified: {len(qualified)} | Shortlist: {len(shortlist)} | "
+        f"Full Slate: {len(full_slate)} | Quarantined: {len(quarantined)}"
+    )
 
     out_path = Path(__file__).parent / "web" / "data" / "latest.json"
-    export_web_snapshot(out_path, run_date, mode, len(matches), qualified, quarantined, health, cfg, shortlist=shortlist)
+    export_web_snapshot(
+        out_path,
+        run_date,
+        mode,
+        len(matches),
+        qualified,
+        quarantined,
+        health,
+        cfg,
+        shortlist=shortlist,
+        full_slate=full_slate,
+    )
 
     turso_url = os.getenv("TURSO_DATABASE_URL", "").strip()
     turso_token = os.getenv("TURSO_AUTH_TOKEN", "").strip()
@@ -59,6 +74,7 @@ def run_sweep(mode: str, date_str: str | None = None, dry_run: bool = False) -> 
         "scanned": len(matches),
         "qualified": len(qualified),
         "shortlist": len(shortlist),
+        "full_slate": len(full_slate),
         "quarantined": len(quarantined),
     }
 

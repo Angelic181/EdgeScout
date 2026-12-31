@@ -1,4 +1,4 @@
-"""Verification test suite for EdgeScout v2 (Single-ZIP All-Senior Football Scraper + Daily Shortlist)."""
+"""Verification test suite for EdgeScout v2 (Single-ZIP Scraper + Shortlist + Full Slate Explorer)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from ensemble import CorridorConfig, score_and_filter_slate
+from ensemble import CorridorConfig, build_full_slate_predictions, score_and_filter_slate
 from feeds import CanonicalMatch, FeedHealth, MarketOffer
 from football_scraper import (
     canon_team,
@@ -51,7 +51,7 @@ def test_single_zip_all_senior_loader() -> None:
     assert len(fxs) == 1 and fxs[0]["odds_1x2"] == (1.35, 4.80, 8.50)
 
 
-def test_five_sport_ensembles_and_shortlist() -> None:
+def test_five_sport_ensembles_shortlist_and_full_slate() -> None:
     matches = [
         CanonicalMatch(
             match_key="football:2026-12-31:underdog_vs_giant",
@@ -77,6 +77,19 @@ def test_five_sport_ensembles_and_shortlist() -> None:
             context={"expected_corners": 10.8},
             offers=[MarketOffer("double_chance", "Home or Draw (1X)", None, 1.32, opposite_odds=3.80, is_secondary=True)],
             data_completeness=0.95,
+        ),
+        # Football match with stats and ZERO bookmaker offers (must appear in Full Slate)
+        CanonicalMatch(
+            match_key="football:2026-12-31:benfica_vs_braga",
+            sport="football",
+            league="Primeira Liga",
+            kickoff_utc="2026-12-31T20:30:00Z",
+            home_team="Benfica",
+            away_team="Braga",
+            home_stats={"win_pct": 0.78, "games_played": 16, "form": "WWWDW", "xg_for": 2.20, "xg_against": 0.85, "club_elo": 1640.0},
+            away_stats={"win_pct": 0.50, "games_played": 16, "form": "WDLLW", "xg_for": 1.30, "xg_against": 1.35, "club_elo": 1520.0},
+            offers=[],
+            data_completeness=0.80,
         ),
         CanonicalMatch(
             match_key="basketball:2026-12-31:nuggets_vs_nets",
@@ -161,6 +174,17 @@ def test_five_sport_ensembles_and_shortlist() -> None:
     assert len(quarantined) == 1
     assert len(shortlist) == 1
 
+    full_slate = build_full_slate_predictions(matches)
+    assert len(full_slate) == len(matches)
+    benfica_row = next(r for r in full_slate if r["match_key"] == "football:2026-12-31:benfica_vs_braga")
+    assert benfica_row["book_odds"] is None
+    assert benfica_row["home_pct"] > benfica_row["away_pct"]
+    assert 0.0 < benfica_row["draw_pct"] < 50.0
+    assert 0.0 < benfica_row["o25_pct"] < 100.0
+    assert 0.0 < benfica_row["btts_pct"] < 100.0
+    assert benfica_row["top_lean"]
+    assert full_slate[0]["top_prob_pct"] >= full_slate[-1]["top_prob_pct"]
+
     with tempfile.TemporaryDirectory() as tmp:
         out = export_web_snapshot(
             Path(tmp) / "latest.json",
@@ -169,20 +193,23 @@ def test_five_sport_ensembles_and_shortlist() -> None:
             len(matches),
             qualified,
             quarantined,
-            [FeedHealth("scraper", "football", "OK", 2)],
+            [FeedHealth("scraper", "football", "OK", 3)],
             CorridorConfig(),
             shortlist=shortlist,
+            full_slate=full_slate,
         )
         data = json.loads(out.read_text(encoding="utf-8"))
         assert data["summary"]["shortlist_count"] == 1
+        assert data["summary"]["full_slate_count"] == len(matches)
+        assert len(data["full_slate"]) == len(matches)
 
     digest = format_telegram_digest(
-        "2026-12-31", "morning", len(matches), qualified, quarantined, [FeedHealth("scraper", "football", "OK", 2)], shortlist=shortlist
+        "2026-12-31", "morning", len(matches), qualified, quarantined, [FeedHealth("scraper", "football", "OK", 3)], shortlist=shortlist
     )
     assert "DAILY RESEARCH SHORTLIST" in digest and " @ " not in digest
 
 
 if __name__ == "__main__":
     test_single_zip_all_senior_loader()
-    test_five_sport_ensembles_and_shortlist()
-    print("ALL SINGLE-ZIP GLOBAL SCRAPER TESTS PASSED")
+    test_five_sport_ensembles_shortlist_and_full_slate()
+    print("ALL FULL SLATE + SINGLE-ZIP TESTS PASSED")
