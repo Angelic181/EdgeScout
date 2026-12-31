@@ -1,10 +1,11 @@
 {
-    "name": "EdgeScout",
-    "short_name": "EdgeScout",
-    "start_url": "./",
-    "scope": "./",
-    "display": "standalone",
-    "background_color": "#0B0D10",
-    "theme_color": "#0B0D10",
-    "icons": []
+  "name": "EdgeScout",
+  "short_name": "EdgeScout",
+  "id": "/EdgeScout/web/",
+  "start_url": "/EdgeScout/web/",
+  "scope": "/EdgeScout/web/",
+  "display": "standalone",
+  "background_color": "#0B0D10",
+  "theme_color": "#0B0D10",
+  "icons": []
 }
