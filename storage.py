@@ -106,6 +106,37 @@ class TursoClient:
                     """,
                     [],
                 ),
+                (
+                    """
+                    CREATE TABLE IF NOT EXISTS kv_config (
+                        key TEXT PRIMARY KEY,
+                        value TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                    """,
+                    [],
+                ),
+            ]
+        )
+
+    def get_config(self, key: str) -> str:
+        results = self.execute_batch([("SELECT value FROM kv_config WHERE key = ? LIMIT 1", [key])])
+        rows = (((results[0] or {}).get("response") or {}).get("result") or {}).get("rows") or []
+        if not rows or not rows[0]:
+            return ""
+        return str((rows[0][0] or {}).get("value") or "").strip()
+
+    def set_config(self, key: str, value: str) -> None:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        self.execute_batch(
+            [
+                (
+                    """
+                    INSERT INTO kv_config (key, value, updated_at) VALUES (?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+                    """,
+                    [key, value, now_iso],
+                )
             ]
         )
 
@@ -254,14 +285,53 @@ def format_telegram_digest(
     return "\n".join(lines)
 
 
+def _resolve_telegram_chat_id(client: httpx.Client, token: str) -> str:
+    """Resolve chat_id from env, Turso kv_config, or auto-discover from latest /start in getUpdates."""
+    env_cid = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    if env_cid:
+        return env_cid
+
+    turso_url = os.getenv("TURSO_DATABASE_URL", "").strip()
+    turso_token = os.getenv("TURSO_AUTH_TOKEN", "").strip()
+    db: TursoClient | None = TursoClient(turso_url, turso_token) if (turso_url and turso_token) else None
+
+    if db:
+        try:
+            db.init_schema()
+            saved = db.get_config("telegram_chat_id")
+            if saved:
+                return saved
+        except Exception:
+            pass
+
+    # Auto-discover from recent /start message sent to the bot
+    resp = client.get(f"https://api.telegram.org/bot{token}/getUpdates")
+    resp.raise_for_status()
+    for update in reversed(resp.json().get("result", [])):
+        msg = update.get("message") or update.get("my_chat_member") or {}
+        cid = (msg.get("chat") or {}).get("id")
+        if cid is not None:
+            discovered = str(cid)
+            if db:
+                try:
+                    db.set_config("telegram_chat_id", discovered)
+                except Exception:
+                    pass
+            return discovered
+    return ""
+
+
 def send_telegram_digest(message_html: str) -> bool:
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-    chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
-    if not token or not chat_id:
+    if not token:
         return False
 
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
     with httpx.Client(timeout=12.0) as client:
+        chat_id = _resolve_telegram_chat_id(client, token)
+        if not chat_id:
+            return False
+
+        url = f"https://api.telegram.org/bot{token}/sendMessage"
         resp = client.post(
             url,
             json={
