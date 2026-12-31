@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-31T18:11:57.027554+00:00",
+  "generated_at": "2026-12-31T18:44:05.499125+00:00",
   "run_date": "2026-12-31",
   "mode": "morning",
   "corridor": {
@@ -9,7 +9,7 @@
     "max_vig_pct": 8.5
   },
   "summary": {
-    "matches_scanned": 252,
+    "matches_scanned": 261,
     "qualified_count": 0,
     "shortlist_count": 2,
     "quarantined_count": 0,
@@ -18,17 +18,17 @@
   },
   "feed_health": [
     {
-      "source": "scraper(om:34L,us:0,elo:628,365:108)",
+      "source": "scraper(om:143L,us:0,elo:2973,365:107)",
       "sport": "football",
       "status": "OK",
-      "count": 111,
+      "count": 121,
       "error": ""
     },
     {
       "source": "365scores+espn",
       "sport": "basketball",
       "status": "OK",
-      "count": 112,
+      "count": 111,
       "error": ""
     },
     {
@@ -63,7 +63,7 @@
       "matchup": "Minnesota Timberwolves vs Denver Nuggets",
       "market_type": "spread",
       "selection": "Home +1.5",
-      "bookmaker": "DraftKings",
+      "bookmaker": "Draft Kings",
       "book_odds": 1.91,
       "fair_odds": 1.69,
       "p_model_raw": 0.6774,
@@ -94,7 +94,7 @@
       "matchup": "Phoenix Suns vs New York Knicks",
       "market_type": "spread",
       "selection": "Home +2.5",
-      "bookmaker": "DraftKings",
+      "bookmaker": "Draft Kings",
       "book_odds": 1.91,
       "fair_odds": 1.7,
       "p_model_raw": 0.6713,
