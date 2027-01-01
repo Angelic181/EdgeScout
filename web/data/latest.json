@@ -1,5 +1,5 @@
 {
-  "generated_at": "2027-01-01T15:27:44.284775+00:00",
+  "generated_at": "2027-01-01T19:08:56.046239+00:00",
   "run_date": "2027-01-01",
   "mode": "prematch",
   "corridor": {
@@ -9,7 +9,7 @@
     "max_vig_pct": 8.5
   },
   "summary": {
-    "matches_scanned": 287,
+    "matches_scanned": 221,
     "qualified_count": 2,
     "shortlist_count": 8,
     "full_slate_count": 93,
@@ -19,17 +19,17 @@
   },
   "feed_health": [
     {
-      "source": "scraper(om:143L,us:0,elo:2973,365:61)",
+      "source": "scraper(om:143L,us:0,elo:2973,365:28)",
       "sport": "football",
       "status": "OK",
-      "count": 103,
+      "count": 71,
       "error": ""
     },
     {
       "source": "365scores+espn",
       "sport": "basketball",
       "status": "OK",
-      "count": 66,
+      "count": 33,
       "error": ""
     },
     {
@@ -43,7 +43,7 @@
       "source": "nhl_api",
       "sport": "hockey",
       "status": "OK",
-      "count": 5,
+      "count": 4,
       "error": ""
     },
     {
@@ -526,6 +526,25 @@
       "btts_pct": null,
       "book_odds": null,
       "metrics": "Elo(Hard) 1500 vs 1734"
+    },
+    {
+      "match_key": "football:2027-01-01:poland_vs_switzerland",
+      "sport": "football",
+      "league": "United Cup - Group Stage",
+      "kickoff_utc": "2027-01-01T09:46:41+00:00",
+      "matchup": "Poland vs Switzerland",
+      "top_lean": "Away or Draw (X2)",
+      "top_prob_pct": 76.1,
+      "fair_odds": 1.31,
+      "home_pct": 23.9,
+      "draw_pct": 26.5,
+      "away_pct": 49.6,
+      "o25_pct": 48.1,
+      "btts_pct": 49.0,
+      "dc_1x_pct": 50.4,
+      "dc_x2_pct": 76.1,
+      "book_odds": null,
+      "metrics": "xG 0.89-1.71 | ClubElo 1483 vs 1582 | Exp Corners 9.4 | Form H:LWLLD A:WWWDW"
     },
     {
       "match_key": "football:2027-01-01:swanseacity_vs_charltonathletic",
@@ -1915,23 +1934,6 @@
       "metrics": "Elo(Hard) 1492 vs 1530"
     },
     {
-      "match_key": "hockey:2027-01-01:nashvillepredators_vs_floridapanthers",
-      "sport": "hockey",
-      "league": "NHL",
-      "kickoff_utc": "2027-01-01T19:00:00Z",
-      "matchup": "Nashville Predators vs Florida Panthers",
-      "top_lean": "Nashville Predators ML",
-      "top_prob_pct": 52.5,
-      "fair_odds": 1.91,
-      "home_pct": 52.5,
-      "draw_pct": null,
-      "away_pct": 47.5,
-      "o25_pct": null,
-      "btts_pct": null,
-      "book_odds": null,
-      "metrics": "Proj Goals 3.19-3.05 | L10 W: 6-7"
-    },
-    {
       "match_key": "tennis:2027-01-02:ottovirtanen_vs_bornagojo",
       "sport": "tennis",
       "league": "WTA - Brisbane International presented by ANZ",
@@ -2115,6 +2117,37 @@
       }
     },
     {
+      "match_key": "basketball:2027-01-02:milwaukeebucks_vs_philadelphia76ers",
+      "sport": "basketball",
+      "league": "NBA",
+      "kickoff_utc": "2027-01-02T01:00Z",
+      "matchup": "Milwaukee Bucks vs Philadelphia 76ers",
+      "market_type": "spread",
+      "selection": "Home +13.5",
+      "bookmaker": "DraftKings",
+      "book_odds": 1.91,
+      "fair_odds": 1.609,
+      "p_model_raw": 0.7293,
+      "p_market": 0.5,
+      "p_calibrated": 0.6214,
+      "edge_pct": 12.14,
+      "ev_pct": 18.69,
+      "vig_pct": 4.71,
+      "kelly_quarter_pct": 5.13,
+      "data_completeness": 1.0,
+      "tier": "VALUE",
+      "status": "QUARANTINED",
+      "rationale": "Hoops Spread Model (-6.5 vs +13.5)",
+      "dossier": {
+        "engines": {
+          "margin_normal": 72.9
+        },
+        "metrics": "Proj Margin -6.5 vs Line +13.5",
+        "model_raw_pct": 72.9,
+        "market_fair_pct": 50.0
+      }
+    },
+    {
       "match_key": "basketball:2027-01-01:washingtonwizards_vs_sanantoniospurs",
       "sport": "basketball",
       "league": "NBA",
@@ -2142,37 +2175,6 @@
         },
         "metrics": "Proj Margin -6.0 vs Line +12.5",
         "model_raw_pct": 71.3,
-        "market_fair_pct": 50.0
-      }
-    },
-    {
-      "match_key": "basketball:2027-01-02:milwaukeebucks_vs_philadelphia76ers",
-      "sport": "basketball",
-      "league": "NBA",
-      "kickoff_utc": "2027-01-02T01:00Z",
-      "matchup": "Milwaukee Bucks vs Philadelphia 76ers",
-      "market_type": "spread",
-      "selection": "Home +12.5",
-      "bookmaker": "DraftKings",
-      "book_odds": 1.91,
-      "fair_odds": 1.655,
-      "p_model_raw": 0.6998,
-      "p_market": 0.5,
-      "p_calibrated": 0.6042,
-      "edge_pct": 10.42,
-      "ev_pct": 15.4,
-      "vig_pct": 4.71,
-      "kelly_quarter_pct": 4.23,
-      "data_completeness": 1.0,
-      "tier": "VALUE",
-      "status": "QUARANTINED",
-      "rationale": "Hoops Spread Model (-6.5 vs +12.5)",
-      "dossier": {
-        "engines": {
-          "margin_normal": 70.0
-        },
-        "metrics": "Proj Margin -6.5 vs Line +12.5",
-        "model_raw_pct": 70.0,
         "market_fair_pct": 50.0
       }
     }
